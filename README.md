@@ -236,10 +236,10 @@ python manage.py send_assignment_notifications
 | `DATABASE_URL` | 필수 직접 입력 | 만든 PostgreSQL 서버의 연결 문자열. Neon은 pooled URL 권장 |
 | `EMAIL_HOST_USER` | 필수 직접 입력 | 이메일 인증에 사용할 SMTP 이메일 |
 | `EMAIL_HOST_PASSWORD` | 필수 직접 입력 | SMTP 앱 비밀번호 |
-| `WEBPUSH_VAPID_PUBLIC_KEY` | 필수 직접 입력 | 브라우저 구독용 VAPID 공개키 |
-| `WEBPUSH_VAPID_PRIVATE_KEY` | 필수 직접 입력 | 환경변수용 VAPID 개인키 문자열 |
+| `WEBPUSH_VAPID_PUBLIC_KEY` | 선택 | 브라우저 푸시를 사용할 때만 입력하는 VAPID 공개키 |
+| `WEBPUSH_VAPID_PRIVATE_KEY` | 선택 | 브라우저 푸시를 사용할 때만 입력하는 VAPID 개인키 문자열 |
 
-`DEFAULT_FROM_EMAIL`과 `WEBPUSH_VAPID_SUBJECT`는 `EMAIL_HOST_USER`에서 자동으로 만들어집니다. VAPID 키가 없다면 의존성을 설치한 로컬 터미널에서 다음 명령을 한 번 실행하고 출력된 두 값을 Render에 복사합니다.
+`DEFAULT_FROM_EMAIL`과 `WEBPUSH_VAPID_SUBJECT`는 `EMAIL_HOST_USER`에서 자동으로 만들어집니다. VAPID 키 없이도 배포할 수 있으며 이 경우 브라우저 푸시 기능만 비활성화됩니다. 나중에 푸시를 사용하려면 의존성을 설치한 로컬 터미널에서 다음 명령을 한 번 실행하고 출력된 두 값을 Render에 추가합니다.
 
 ```bash
 python manage.py generate_vapid_keys
