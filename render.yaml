@@ -20,7 +20,3 @@ services:
         sync: false
       - key: EMAIL_HOST_PASSWORD
         sync: false
-      - key: WEBPUSH_VAPID_PRIVATE_KEY
-        sync: false
-      - key: WEBPUSH_VAPID_PUBLIC_KEY
-        sync: false

@@ -199,8 +199,6 @@ if PRODUCTION:
         for name, value in {
             "EMAIL_HOST_USER": EMAIL_HOST_USER,
             "EMAIL_HOST_PASSWORD": EMAIL_HOST_PASSWORD,
-            "WEBPUSH_VAPID_PRIVATE_KEY": WEBPUSH_VAPID_PRIVATE_KEY,
-            "WEBPUSH_VAPID_PUBLIC_KEY": WEBPUSH_VAPID_PUBLIC_KEY,
         }.items()
         if not value
     ]
