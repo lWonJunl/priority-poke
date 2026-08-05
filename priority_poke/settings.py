@@ -28,6 +28,17 @@ def load_local_env(path):
 load_local_env(BASE_DIR / ".env")
 
 
+def clean_environment_value(name):
+    """Return a trimmed value and tolerate a pasted ``NAME=value`` line."""
+    value = os.environ.get(name, "").strip()
+    prefix = f"{name}="
+    if value.startswith(prefix):
+        value = value[len(prefix) :].strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        value = value[1:-1].strip()
+    return value
+
+
 def env_bool(name, default=False):
     return os.environ.get(name, str(default)).lower() in {"1", "true", "yes", "on"}
 
@@ -185,8 +196,8 @@ if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
-WEBPUSH_VAPID_PRIVATE_KEY = os.environ.get("WEBPUSH_VAPID_PRIVATE_KEY", "")
-WEBPUSH_VAPID_PUBLIC_KEY = os.environ.get("WEBPUSH_VAPID_PUBLIC_KEY", "")
+WEBPUSH_VAPID_PRIVATE_KEY = clean_environment_value("WEBPUSH_VAPID_PRIVATE_KEY")
+WEBPUSH_VAPID_PUBLIC_KEY = clean_environment_value("WEBPUSH_VAPID_PUBLIC_KEY")
 WEBPUSH_VAPID_SUBJECT = os.environ.get("WEBPUSH_VAPID_SUBJECT", "").strip() or (
     f"mailto:{EMAIL_HOST_USER}" if EMAIL_HOST_USER else "mailto:contact@example.com"
 )

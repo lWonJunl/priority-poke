@@ -1,7 +1,15 @@
 function urlBase64ToUint8Array(value) {
+    value = value.trim();
+    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value)) {
+        throw new Error("서버의 VAPID 공개키 형식이 올바르지 않습니다. Render 환경변수를 확인해 주세요.");
+    }
     const padding = "=".repeat((4 - (value.length % 4)) % 4);
     const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
-    return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const decoded = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    if (decoded.length !== 65 || decoded[0] !== 4) {
+        throw new Error("서버의 VAPID 공개키가 유효하지 않습니다. 공개키와 개인키가 바뀌지 않았는지 확인해 주세요.");
+    }
+    return decoded;
 }
 
 function getCsrfToken() {
