@@ -1,3 +1,9 @@
+self.addEventListener("install", () => self.skipWaiting());
+
+self.addEventListener("activate", (event) => {
+    event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener("push", (event) => {
     const data = event.data ? event.data.json() : {};
     event.waitUntil(
@@ -5,6 +11,7 @@ self.addEventListener("push", (event) => {
             body: data.body || "새 알림이 있습니다.",
             data: { url: data.url || "/" },
             tag: data.tag || "priority-poke",
+            renotify: true,
         })
     );
 });
