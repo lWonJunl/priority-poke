@@ -49,6 +49,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     const registration = await navigator.serviceWorker.register("/sw.js");
+    await registration.update();
 
     async function refreshState() {
         const subscription = await registration.pushManager.getSubscription();

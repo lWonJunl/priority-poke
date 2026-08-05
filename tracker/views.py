@@ -272,6 +272,7 @@ def service_worker(request):
         content_type="application/javascript",
     )
     response["Service-Worker-Allowed"] = "/"
+    response["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return response
 
 
