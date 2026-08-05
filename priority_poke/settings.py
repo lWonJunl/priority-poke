@@ -178,7 +178,11 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        "BACKEND": (
+            "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            if PRODUCTION
+            else "django.contrib.staticfiles.storage.StaticFilesStorage"
+        )
     },
 }
 
@@ -231,6 +235,10 @@ SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS = int(
 )
 EMAIL_VERIFICATION_MAX_AGE_SECONDS = int(
     os.environ.get("EMAIL_VERIFICATION_MAX_AGE_SECONDS", "86400")
+)
+RUN_NOTIFICATION_SCHEDULER = env_bool("RUN_NOTIFICATION_SCHEDULER", False)
+NOTIFICATION_SCHEDULER_INTERVAL_SECONDS = max(
+    60, int(os.environ.get("NOTIFICATION_SCHEDULER_INTERVAL_SECONDS", "600"))
 )
 
 if PRODUCTION:

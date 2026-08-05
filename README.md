@@ -249,7 +249,7 @@ python manage.py generate_vapid_keys
 
 `build.sh`는 패키지 설치, 정적 파일 수집, PostgreSQL 마이그레이션을 실행합니다. Render 호스트명은 허용 호스트, 사이트 URL, CSRF 신뢰 출처에 자동 반영됩니다. 사용자 지정 도메인을 연결하면 `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `SITE_URL`도 해당 도메인으로 추가합니다.
 
-기본 `render.yaml`은 포트폴리오 웹 서비스를 바로 배포할 수 있도록 웹 서비스만 생성합니다. 찌르기 푸시는 웹 서비스에서 즉시 동작하지만, 시간에 따른 자동 마감 알림은 별도의 예약 실행이 필요합니다. Render Cron Job 또는 Linux cron에서 같은 `DATABASE_URL`과 VAPID 키를 설정하고 `python manage.py send_assignment_notifications`를 10분마다 실행하면 됩니다.
+기본 `render.yaml`은 포트폴리오 웹 서비스가 실행 중인 동안 내부 스케줄러가 자동 마감 알림을 10분마다 확인하도록 구성합니다. 무료 Render 서버가 절전 상태가 되면 자동 확인도 멈추며, 다음 접속으로 서버가 깨어나면 즉시 다시 확인합니다. 서버가 잠든 동안에도 정시 발송이 필요하면 Render Cron Job 또는 Linux cron에서 같은 `DATABASE_URL`과 VAPID 키를 설정하고 `python manage.py send_assignment_notifications`를 10분마다 실행합니다.
 
 ## GitHub 보안 주의사항
 
