@@ -177,9 +177,8 @@ EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "10"))
-DEFAULT_FROM_EMAIL = os.environ.get(
-    "DEFAULT_FROM_EMAIL",
-    f"우선콕 <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "우선콕 <noreply@example.com>",
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip() or (
+    f"우선콕 <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "우선콕 <noreply@example.com>"
 )
 if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
@@ -188,9 +187,8 @@ else:
 
 WEBPUSH_VAPID_PRIVATE_KEY = os.environ.get("WEBPUSH_VAPID_PRIVATE_KEY", "")
 WEBPUSH_VAPID_PUBLIC_KEY = os.environ.get("WEBPUSH_VAPID_PUBLIC_KEY", "")
-WEBPUSH_VAPID_SUBJECT = os.environ.get(
-    "WEBPUSH_VAPID_SUBJECT",
-    f"mailto:{EMAIL_HOST_USER}" if EMAIL_HOST_USER else "mailto:contact@example.com",
+WEBPUSH_VAPID_SUBJECT = os.environ.get("WEBPUSH_VAPID_SUBJECT", "").strip() or (
+    f"mailto:{EMAIL_HOST_USER}" if EMAIL_HOST_USER else "mailto:contact@example.com"
 )
 
 if PRODUCTION:
