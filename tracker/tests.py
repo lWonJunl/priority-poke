@@ -750,6 +750,9 @@ class CollaborationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "위험도 기준")
         self.assertContains(response, "72시간")
+        self.assertContains(response, "30분")
+        self.assertContains(response, "전체 공지")
+        self.assertContains(response, "약 10초 안에 반영")
 
     def test_member_can_open_my_page(self):
         self.client.force_login(self.owner)
@@ -999,6 +1002,30 @@ class CollaborationTests(TestCase):
         self.assertContains(response, "20분 후 가능")
         self.assertContains(response, "data-poke-available-at=")
         self.assertContains(response, "poke-cooldown")
+
+    @patch("tracker.views.webpush")
+    def test_peer_reminder_is_hidden_and_rejected_in_safe_range(
+        self, mocked_webpush
+    ):
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        GroupMembership.objects.create(group=self.group, user=self.friend)
+        self.assignment.due_at = timezone.now() + timedelta(days=4)
+        self.assignment.save(update_fields=["due_at"])
+        self.client.force_login(self.owner)
+
+        page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        response = self.client.post(
+            reverse(
+                "send_peer_reminder",
+                args=[self.assignment.id, self.friend.id],
+            )
+        )
+
+        self.assertContains(page, "data-member-poke-action hidden")
+        self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
+        self.assertFalse(PeerReminder.objects.exists())
+        mocked_webpush.assert_not_called()
 
     def test_assignment_broadcast_is_available_only_within_three_hours(self):
         self.group.show_member_progress = True

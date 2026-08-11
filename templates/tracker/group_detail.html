@@ -93,11 +93,11 @@
                                 </div>
                                 {% if item.membership.user != user and item.status != 'done' %}
                                     {% if item.can_remind %}
-                                        <form method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 찌를까요?');">
+                                        <form data-member-poke-action {% if not row.poke_window_open %}hidden{% endif %} method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 찌를까요?');">
                                             {% csrf_token %}<button class="poke-button" type="submit" aria-label="{{ item.membership.user.username }}님 찌르기"><span aria-hidden="true">👉</span> 찌르기</button>
                                         </form>
                                     {% elif item.recently_reminded %}
-                                        <form method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 다시 찌를까요?');">
+                                        <form data-member-poke-action {% if not row.poke_window_open %}hidden{% endif %} method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 다시 찌를까요?');">
                                             {% csrf_token %}
                                             <button
                                                 class="poke-button poke-cooldown"

@@ -134,6 +134,10 @@
             });
             statusBadge.classList.add(`status-${member.status}`);
             statusBadge.textContent = member.status_label;
+            const pokeAction = memberRow.querySelector("[data-member-poke-action]");
+            if (pokeAction) {
+                pokeAction.hidden = member.status === "done" || !state.poke_allowed;
+            }
         });
 
         const incompleteCount = card.querySelector("[data-incomplete-count-label]");
