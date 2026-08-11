@@ -216,7 +216,7 @@
         }
     };
 
-    const fireworkLayer = popup.querySelector(".firework-layer");
+    const confettiLayer = popup.querySelector(".confetti-layer");
     const closeButton = popup.querySelector(".overdue-popup-close");
     const title = popup.querySelector("#overdue-popup-title");
     const message = popup.querySelector("#overdue-popup-message");
@@ -227,24 +227,26 @@
         popup.classList.remove("is-visible");
         window.setTimeout(() => {
             popup.hidden = true;
-            fireworkLayer.replaceChildren();
+            confettiLayer.replaceChildren();
         }, 220);
     };
 
     const showPopup = ({ id, assignmentTitle, overdueMessage }) => {
         if (!id || hasSeen(id)) return;
 
-        fireworkLayer.replaceChildren();
+        confettiLayer.replaceChildren();
         const colors = ["#e0443e", "#f5b82e", "#15815a", "#4b74d1", "#ec7c38"];
-        for (let index = 0; index < 42; index += 1) {
-            const particle = document.createElement("i");
-            const angle = (Math.PI * 2 * index) / 42;
-            const distance = 90 + Math.random() * 210;
-            particle.style.setProperty("--x", `${Math.cos(angle) * distance}px`);
-            particle.style.setProperty("--y", `${Math.sin(angle) * distance}px`);
-            particle.style.setProperty("--delay", `${Math.random() * 0.45}s`);
-            particle.style.setProperty("--color", colors[index % colors.length]);
-            fireworkLayer.appendChild(particle);
+        for (let index = 0; index < 90; index += 1) {
+            const confetti = document.createElement("i");
+            confetti.style.setProperty("--left", `${2 + Math.random() * 96}%`);
+            confetti.style.setProperty("--drift", `${-110 + Math.random() * 220}px`);
+            confetti.style.setProperty("--delay", `${Math.random() * 2.4}s`);
+            confetti.style.setProperty("--duration", `${2.2 + Math.random() * 1.1}s`);
+            confetti.style.setProperty("--rotate", `${360 + Math.random() * 720}deg`);
+            confetti.style.setProperty("--color", colors[index % colors.length]);
+            confetti.style.setProperty("--width", `${6 + Math.random() * 6}px`);
+            confetti.style.setProperty("--height", `${10 + Math.random() * 10}px`);
+            confettiLayer.appendChild(confetti);
         }
 
         title.textContent = `${assignmentTitle} 마감!`;
