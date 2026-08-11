@@ -1335,6 +1335,72 @@ class CollaborationTests(TestCase):
         )
         self.assertFalse(Assignment.objects.filter(id=self.assignment.id).exists())
 
+    def test_changing_due_at_clears_existing_broadcasts_and_notification_records(self):
+        manual_broadcast = AssignmentBroadcast.objects.create(
+            assignment=self.assignment,
+            sender=self.owner,
+            source=AssignmentBroadcast.Source.MANUAL,
+            incomplete_usernames=[self.owner.username],
+        )
+        automatic_broadcast = AssignmentBroadcast.objects.create(
+            assignment=self.assignment,
+            sender=None,
+            source=AssignmentBroadcast.Source.AUTOMATIC,
+            incomplete_usernames=[self.owner.username],
+        )
+        notification = AssignmentNotification.objects.create(
+            assignment=self.assignment,
+            user=self.owner,
+            kind=AssignmentNotification.Kind.BEFORE_DUE,
+            scheduled_for=self.assignment.due_at - timedelta(hours=24),
+            sent_at=timezone.now(),
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("edit_assignment", args=[self.assignment.id]),
+            {
+                "title": self.assignment.title,
+                "description": self.assignment.description,
+                "due_at": (timezone.now() + timedelta(days=5)).strftime(
+                    "%Y-%m-%dT%H:%M"
+                ),
+            },
+        )
+
+        self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
+        self.assertFalse(
+            AssignmentBroadcast.objects.filter(
+                id__in=[manual_broadcast.id, automatic_broadcast.id]
+            ).exists()
+        )
+        self.assertFalse(
+            AssignmentNotification.objects.filter(id=notification.id).exists()
+        )
+
+    def test_editing_only_assignment_content_preserves_broadcast(self):
+        broadcast = AssignmentBroadcast.objects.create(
+            assignment=self.assignment,
+            sender=self.owner,
+            source=AssignmentBroadcast.Source.MANUAL,
+            incomplete_usernames=[self.owner.username],
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("edit_assignment", args=[self.assignment.id]),
+            {
+                "title": "내용만 수정한 과제",
+                "description": "마감 시간은 그대로 유지",
+                "due_at": timezone.localtime(self.assignment.due_at).strftime(
+                    "%Y-%m-%dT%H:%M"
+                ),
+            },
+        )
+
+        self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
+        self.assertTrue(AssignmentBroadcast.objects.filter(id=broadcast.id).exists())
+
     def test_owner_can_edit_an_assignment_after_its_due_date(self):
         self.assignment.due_at = timezone.now() - timedelta(days=1)
         self.assignment.save(update_fields=["due_at"])
