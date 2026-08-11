@@ -1,6 +1,6 @@
 function urlBase64ToUint8Array(value) {
     value = value.trim();
-    if (!/^[A-Za-z0-9_-]+={0,2}$/.test(value)) {
+    if (value.length !== 87 || !/^[A-Za-z0-9_-]+$/.test(value)) {
         throw new Error("서버의 VAPID 공개키 형식이 올바르지 않습니다. Render 환경변수를 확인해 주세요.");
     }
     const padding = "=".repeat((4 - (value.length % 4)) % 4);
@@ -10,6 +10,11 @@ function urlBase64ToUint8Array(value) {
         throw new Error("서버의 VAPID 공개키가 유효하지 않습니다. 공개키와 개인키가 바뀌지 않았는지 확인해 주세요.");
     }
     return decoded;
+}
+
+function byteArraysEqual(left, right) {
+    if (left.length !== right.length) return false;
+    return left.every((value, index) => value === right[index]);
 }
 
 function getCsrfToken() {
@@ -51,8 +56,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     const registration = await navigator.serviceWorker.register("/sw.js");
     await registration.update();
 
-    async function refreshState() {
+    async function getValidSubscription() {
         const subscription = await registration.pushManager.getSubscription();
+        if (!subscription) return null;
+
+        const registeredKey = subscription.options.applicationServerKey;
+        if (!registeredKey) return subscription;
+
+        const currentKey = urlBase64ToUint8Array(enableButton.dataset.publicKey);
+        const savedKey = new Uint8Array(registeredKey);
+        if (byteArraysEqual(savedKey, currentKey)) return subscription;
+
+        await postJson(enableButton.dataset.unsubscribeUrl, { endpoint: subscription.endpoint });
+        await subscription.unsubscribe();
+        return null;
+    }
+
+    async function refreshState() {
+        const subscription = await getValidSubscription();
         enableButton.textContent = subscription ? "테스트 알림 보내기" : "알림 켜기";
         if (disableButton) disableButton.hidden = !subscription;
         if (status) {
@@ -66,7 +87,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     enableButton.addEventListener("click", async () => {
         enableButton.disabled = true;
         try {
-            let subscription = await registration.pushManager.getSubscription();
+            let subscription = await getValidSubscription();
             if (subscription) {
                 await postJson(enableButton.dataset.testUrl);
                 enableButton.textContent = "알림 전송 완료";
