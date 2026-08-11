@@ -1,5 +1,6 @@
 import json
 import logging
+import random
 from datetime import timedelta
 
 from django.conf import settings
@@ -44,6 +45,16 @@ from .services import calculate_risk, remaining_text
 logger = logging.getLogger(__name__)
 
 
+PEER_REMINDER_MESSAGE_TEMPLATES = (
+    "{sender} : 아직도 {assignment}{particle} 안했다니 충격적이다. 빨리 해라ㅋ",
+    "{sender} : {assignment}{particle} 아직도 안 했다고? 슬슬 시작해라ㅋㅋ",
+    "{sender} : 긴급 속보! {assignment}{particle} 아직 안 했다. 지금 당장 해라ㅋ",
+    "{sender} : 설마 {assignment}{particle} 잊은 건 아니지? 얼른 해라ㅋㅋ",
+    "{sender} : {assignment}{particle} 미루는 현장을 발견했다. 빨리 시작해라ㅋ",
+    "{sender} : 마감은 기다려주지 않는다. {assignment}{particle} 지금 해라!",
+)
+
+
 def korean_object_particle(value):
     """과제명의 마지막 글자에 맞는 목적격 조사를 반환한다."""
     text = str(value).rstrip()
@@ -56,6 +67,38 @@ def korean_object_particle(value):
         return "을" if has_final_consonant else "를"
 
     return "을(를)"
+
+
+def peer_reminder_message(sender_username, assignment_title):
+    template = random.choice(PEER_REMINDER_MESSAGE_TEMPLATES)
+    return template.format(
+        sender=sender_username,
+        assignment=assignment_title,
+        particle=korean_object_particle(assignment_title),
+    )
+
+
+def assignment_broadcast_message(title, usernames):
+    names = ", ".join(usernames)
+    return (
+        f"{names}이 아직도 {title}{korean_object_particle(title)} "
+        "하지 않았답니다!!"
+    )
+
+
+def assignment_broadcast_observer_message(title, usernames):
+    names = ", ".join(usernames)
+    return (
+        f"{names}이 아직도 {title}{korean_object_particle(title)} "
+        "아직 안했다는 소식입니다!!!"
+    )
+
+
+def assignment_broadcast_incomplete_message(title):
+    return (
+        f"{title}{korean_object_particle(title)} 아직 안했다는 사실이 "
+        "다른 사람들에게 알려졌습니다. 빨리 하세요."
+    )
 
 
 def landing(request):
@@ -537,6 +580,14 @@ def group_detail(request, group_id):
             row["show_broadcast"] = (
                 row["broadcast"] is not None and bool(row["incomplete_members"])
             )
+            row["broadcast_message"] = (
+                assignment_broadcast_message(
+                    row["assignment"].title,
+                    row["current_incomplete_usernames"],
+                )
+                if row["show_broadcast"]
+                else ""
+            )
             remaining = row["assignment"].due_at - now
             row["broadcast_window_open"] = (
                 timedelta(0) < remaining <= timedelta(hours=3)
@@ -608,9 +659,9 @@ def send_peer_reminder(request, assignment_id, recipient_id):
     payload = json.dumps(
         {
             "title": "우선콕 찌르기 알림",
-            "body": (
-                f"누군가가 당신에게 ‘{assignment.title}’"
-                f"{korean_object_particle(assignment.title)} 하라고 찔렀습니다."
+            "body": peer_reminder_message(
+                request.user.username,
+                assignment.title,
             ),
             "url": reverse("group_detail", args=[group.id]),
         },
@@ -719,21 +770,27 @@ def send_assignment_broadcast(request, assignment_id):
     visible_names = ", ".join(names[:5])
     if len(names) > 5:
         visible_names += f" 외 {len(names) - 5}명"
-    payload = json.dumps(
-        {
-            "title": "우선콕 전체 알림",
-            "body": (
-                f"{request.user.username}님이 ‘{assignment.title}’ 미완료 알림을 "
-                f"보냈습니다. 미완료: {visible_names}"
-            ),
-            "url": reverse("group_detail", args=[group.id]),
-            "tag": f"assignment-broadcast-{assignment.id}",
-        },
-        ensure_ascii=False,
-    )
+    incomplete_user_ids = {
+        membership.user_id for membership in incomplete_members
+    }
     delivered_user_count = 0
     for membership in memberships:
         delivered_to_user = False
+        if membership.user_id in incomplete_user_ids:
+            body = assignment_broadcast_incomplete_message(assignment.title)
+        else:
+            body = assignment_broadcast_observer_message(
+                assignment.title, [visible_names]
+            )
+        payload = json.dumps(
+            {
+                "title": "우선콕 전체 알림",
+                "body": body,
+                "url": reverse("group_detail", args=[group.id]),
+                "tag": f"assignment-broadcast-{assignment.id}",
+            },
+            ensure_ascii=False,
+        )
         for subscription in membership.user.push_subscriptions.all():
             try:
                 webpush(
