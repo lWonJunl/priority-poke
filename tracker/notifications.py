@@ -10,14 +10,19 @@ from pywebpush import WebPushException, webpush
 
 from .models import (
     Assignment,
+    AssignmentBroadcast,
     AssignmentNotification,
     AssignmentProgress,
     GroupMembership,
+)
+from .messages import (
+    assignment_overdue_push_message,
 )
 
 
 PRE_DUE_HOURS = (72, 24, 12, 6, 3, 2, 1, 0.5)
 OVERDUE_INTERVAL = timedelta(hours=6)
+AUTOMATIC_BROADCAST_DELAY = timedelta(0)
 
 
 @dataclass(frozen=True)
@@ -74,6 +79,117 @@ def _notification_payload(assignment, slot):
         },
         ensure_ascii=False,
     )
+
+
+def send_overdue_assignment_broadcasts(now=None):
+    """Create one overdue notice and push it to every current group member."""
+    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
+        raise ImproperlyConfigured("자동 전체 알림에 필요한 VAPID 키가 없습니다.")
+
+    now = now or timezone.now()
+    assignments = list(
+        Assignment.objects.filter(
+            due_at__lte=now - AUTOMATIC_BROADCAST_DELAY,
+            group__show_member_progress=True,
+        )
+        .exclude(
+            broadcasts__source=AssignmentBroadcast.Source.AUTOMATIC,
+        )
+        .select_related("group")
+        .order_by("due_at")
+    )
+    summary = {
+        "created": 0,
+        "sent_users": 0,
+        "sent_devices": 0,
+        "failed": 0,
+    }
+
+    for assignment in assignments:
+        memberships = list(
+            GroupMembership.objects.filter(
+                group_id=assignment.group_id,
+                user__is_active=True,
+            )
+            .select_related("user")
+            .prefetch_related("user__push_subscriptions")
+        )
+        statuses = {
+            row["user_id"]: row["status"]
+            for row in AssignmentProgress.objects.filter(
+                assignment=assignment,
+                user_id__in=[membership.user_id for membership in memberships],
+            ).values("user_id", "status")
+        }
+        incomplete_members = [
+            membership
+            for membership in memberships
+            if statuses.get(membership.user_id, AssignmentProgress.Status.TODO)
+            != AssignmentProgress.Status.DONE
+        ]
+        if not incomplete_members:
+            continue
+
+        incomplete_usernames = [
+            membership.user.username for membership in incomplete_members
+        ]
+        with transaction.atomic():
+            Assignment.objects.select_for_update().get(pk=assignment.pk)
+            if AssignmentBroadcast.objects.filter(
+                assignment=assignment,
+                source=AssignmentBroadcast.Source.AUTOMATIC,
+            ).exists():
+                continue
+            broadcast = AssignmentBroadcast.objects.create(
+                assignment=assignment,
+                sender=None,
+                source=AssignmentBroadcast.Source.AUTOMATIC,
+                incomplete_usernames=incomplete_usernames,
+                recipient_count=len(memberships),
+            )
+        summary["created"] += 1
+
+        visible_names = ", ".join(incomplete_usernames[:5])
+        if len(incomplete_usernames) > 5:
+            visible_names += f" 외 {len(incomplete_usernames) - 5}명"
+        delivered_user_count = 0
+
+        for membership in memberships:
+            payload = json.dumps(
+                {
+                    "title": "우선콕 마감 후 전체 알림",
+                    "body": assignment_overdue_push_message(
+                        assignment.title, [visible_names]
+                    ),
+                    "url": f"/groups/{assignment.group_id}/",
+                    "tag": f"assignment-broadcast-{assignment.id}",
+                },
+                ensure_ascii=False,
+            )
+            delivered_to_user = False
+            for subscription in membership.user.push_subscriptions.all():
+                try:
+                    webpush(
+                        subscription_info=subscription.as_webpush_info(),
+                        data=payload,
+                        vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
+                        vapid_claims={"sub": settings.WEBPUSH_VAPID_SUBJECT},
+                    )
+                    delivered_to_user = True
+                    summary["sent_devices"] += 1
+                except WebPushException as exc:
+                    if exc.response is not None and exc.response.status_code in {404, 410}:
+                        subscription.delete()
+                    else:
+                        summary["failed"] += 1
+            if delivered_to_user:
+                delivered_user_count += 1
+                summary["sent_users"] += 1
+
+        broadcast.delivered_user_count = delivered_user_count
+        broadcast.save(update_fields=["delivered_user_count"])
+
+    return summary
 
 
 def send_assignment_notifications(now=None):

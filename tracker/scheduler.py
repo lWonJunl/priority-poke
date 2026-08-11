@@ -5,7 +5,10 @@ import time
 from django.conf import settings
 from django.db import close_old_connections
 
-from .notifications import send_assignment_notifications
+from .notifications import (
+    send_assignment_notifications,
+    send_overdue_assignment_broadcasts,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -18,6 +21,14 @@ def _notification_loop():
     while True:
         started_at = time.monotonic()
         close_old_connections()
+        try:
+            broadcast_summary = send_overdue_assignment_broadcasts()
+            logger.info(
+                "Automatic overdue broadcast run completed: %s",
+                broadcast_summary,
+            )
+        except Exception:
+            logger.exception("Automatic overdue broadcast run failed")
         try:
             summary = send_assignment_notifications()
             logger.info("Automatic push notification run completed: %s", summary)

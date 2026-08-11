@@ -1281,6 +1281,11 @@ select:focus, input:focus, textarea:focus { border-color: #315bea; box-shadow: 0
     grid-column: 1 / -1;
     padding: 13px 15px;
 }
+.assignment-broadcast.automatic {
+    background: #fff1ef;
+    border-color: #f0c6c2;
+}
+.assignment-broadcast.automatic .broadcast-heading strong { color: #a1322a; }
 .broadcast-heading { align-items: center; display: flex; justify-content: space-between; }
 .broadcast-heading strong { color: #725000; font-size: .82rem; }
 .broadcast-heading time { color: #8c805f; font-size: .68rem; }
@@ -1291,7 +1296,6 @@ select:focus, input:focus, textarea:focus { border-color: #315bea; box-shadow: 0
     margin: 0;
 }
 .assignment-card .assignment-broadcast .broadcast-incomplete { overflow-wrap: anywhere; }
-.assignment-broadcast small { color: #8c805f; font-size: .68rem; }
 .broadcast-action {
     align-items: center;
     background: #fff1ef;
@@ -1303,6 +1307,7 @@ select:focus, input:focus, textarea:focus { border-color: #315bea; box-shadow: 0
     justify-content: space-between;
     padding: 12px 14px;
 }
+.member-progress-panel .broadcast-action { margin-top: 10px; }
 .broadcast-action > div { display: grid; gap: 3px; }
 .broadcast-action strong { color: #9f3028; font-size: .78rem; }
 .broadcast-action span { color: #7e625f; font-size: .7rem; }
