@@ -142,7 +142,7 @@
 
         const incompleteCount = card.querySelector("[data-incomplete-count-label]");
         if (incompleteCount) {
-            incompleteCount.textContent = `미완료 ${state.incomplete_count}명 · 상태를 확인한 뒤 전체 알림을 보낼 수 있습니다.`;
+            incompleteCount.textContent = `미완료 ${state.incomplete_count}명 · 상태를 확인한 뒤 전체 공지를 보낼 수 있습니다.`;
         }
         const broadcastAction = card.querySelector("[data-broadcast-due-at]");
         if (broadcastAction) broadcastAction.hidden = state.incomplete_count === 0;
