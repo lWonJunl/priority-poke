@@ -27,15 +27,18 @@ from .forms import (
     ResendVerificationForm,
     SignupForm,
 )
+from .activity import create_site_notification, record_assignment_history
 from .models import (
     Assignment,
     AssignmentBroadcast,
+    AssignmentHistory,
     AssignmentProgress,
     ClassGroup,
     GroupMembership,
     EmailVerification,
     PeerReminder,
     PushSubscription,
+    SiteNotification,
     create_verification_token,
 )
 from .messages import (
@@ -270,6 +273,47 @@ def my_page(request):
             "vapid_public_key": settings.WEBPUSH_VAPID_PUBLIC_KEY,
         },
     )
+
+
+@login_required
+def notification_list(request):
+    notifications = request.user.site_notifications.select_related(
+        "assignment", "assignment__group"
+    )[:100]
+    return render(
+        request,
+        "tracker/notification_list.html",
+        {"notifications": notifications},
+    )
+
+
+@login_required
+def open_notification(request, notification_id):
+    notification = get_object_or_404(
+        SiteNotification,
+        id=notification_id,
+        user=request.user,
+    )
+    if notification.read_at is None:
+        notification.read_at = timezone.now()
+        notification.save(update_fields=["read_at"])
+    safe_url = (
+        notification.url
+        if notification.url.startswith("/") and not notification.url.startswith("//")
+        else reverse("notification_list")
+    )
+    return redirect(safe_url)
+
+
+@login_required
+@require_POST
+def mark_all_notifications_read(request):
+    updated = request.user.site_notifications.filter(read_at__isnull=True).update(
+        read_at=timezone.now()
+    )
+    if updated:
+        messages.success(request, f"알림 {updated}개를 모두 읽음 처리했습니다.")
+    return redirect("notification_list")
 
 
 @login_required
@@ -589,6 +633,9 @@ def group_detail(request, group_id):
             "assignment_rows": rows,
             "status_choices": AssignmentProgress.Status.choices,
             "is_owner": membership.role == GroupMembership.Role.OWNER,
+            "assignment_history": group.assignment_history.select_related(
+                "actor"
+            )[:20],
         },
     )
 
@@ -742,24 +789,42 @@ def send_peer_reminder(request, assignment_id, recipient_id):
         messages.info(request, "같은 구성원은 30분에 한 번만 찌를 수 있습니다.")
         return redirect("group_detail", group_id=group.id)
 
-    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
-        messages.error(request, "서버에 푸시 알림 키가 설정되지 않았습니다.")
-        return redirect("group_detail", group_id=group.id)
-
+    reminder_body = peer_reminder_message(
+        request.user.username,
+        assignment.title,
+    )
+    reminder = PeerReminder.objects.create(
+        assignment=assignment,
+        sender=request.user,
+        recipient=recipient,
+        delivered_count=0,
+    )
+    create_site_notification(
+        user=recipient,
+        assignment=assignment,
+        kind=SiteNotification.Kind.POKE,
+        title="우선콕 찌르기 알림",
+        body=reminder_body,
+        url=reverse("group_detail", args=[group.id]),
+        dedupe_key=f"peer-reminder:{reminder.id}",
+    )
     payload = json.dumps(
         {
             "title": "우선콕 찌르기 알림",
-            "body": peer_reminder_message(
-                request.user.username,
-                assignment.title,
-            ),
+            "body": reminder_body,
             "url": reverse("group_detail", args=[group.id]),
         },
         ensure_ascii=False,
     )
     delivered_count = 0
     failed_count = 0
-    for subscription in recipient.push_subscriptions.all():
+    subscriptions = (
+        recipient.push_subscriptions.all()
+        if settings.WEBPUSH_VAPID_PRIVATE_KEY
+        and settings.WEBPUSH_VAPID_PUBLIC_KEY
+        else []
+    )
+    for subscription in subscriptions:
         try:
             webpush(
                 subscription_info=subscription.as_webpush_info(),
@@ -779,23 +844,20 @@ def send_peer_reminder(request, assignment_id, recipient_id):
                     exc.response.status_code if exc.response is not None else "unknown",
                 )
 
-    if delivered_count == 0:
-        if failed_count:
-            messages.error(
-                request,
-                "상대방의 알림 구독이 유효하지 않습니다. 상대방이 알림을 다시 켜야 합니다.",
-            )
-        else:
-            messages.error(request, "상대방에게 등록된 브라우저 알림 기기가 없습니다.")
-        return redirect("group_detail", group_id=group.id)
-
-    PeerReminder.objects.create(
-        assignment=assignment,
-        sender=request.user,
-        recipient=recipient,
-        delivered_count=delivered_count,
-    )
-    messages.success(request, "찌르기 알림을 보냈습니다.")
+    reminder.delivered_count = delivered_count
+    reminder.save(update_fields=["delivered_count"])
+    if delivered_count:
+        messages.success(request, "찌르기를 알림함과 브라우저로 보냈습니다.")
+    elif failed_count:
+        messages.info(
+            request,
+            "찌르기는 알림함에 남겼습니다. 상대방의 브라우저 푸시는 현재 받을 수 없습니다.",
+        )
+    else:
+        messages.info(
+            request,
+            "찌르기는 알림함에 남겼습니다. 상대방은 브라우저 알림을 켜지 않았습니다.",
+        )
     return redirect("group_detail", group_id=group.id)
 
 
@@ -836,10 +898,6 @@ def send_assignment_broadcast(request, assignment_id):
     ]
     if not incomplete_members:
         messages.info(request, "모든 구성원이 완료해 전체 공지를 보낼 필요가 없습니다.")
-        return redirect("group_detail", group_id=group.id)
-
-    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
-        messages.error(request, "서버에 푸시 알림 키가 설정되지 않았습니다.")
         return redirect("group_detail", group_id=group.id)
 
     with transaction.atomic():
@@ -885,7 +943,22 @@ def send_assignment_broadcast(request, assignment_id):
             },
             ensure_ascii=False,
         )
-        for subscription in membership.user.push_subscriptions.all():
+        create_site_notification(
+            user=membership.user,
+            assignment=assignment,
+            kind=SiteNotification.Kind.BROADCAST,
+            title="우선콕 전체 공지",
+            body=body,
+            url=reverse("group_detail", args=[group.id]),
+            dedupe_key=f"manual-broadcast:{broadcast.id}",
+        )
+        subscriptions = (
+            membership.user.push_subscriptions.all()
+            if settings.WEBPUSH_VAPID_PRIVATE_KEY
+            and settings.WEBPUSH_VAPID_PUBLIC_KEY
+            else []
+        )
+        for subscription in subscriptions:
             try:
                 webpush(
                     subscription_info=subscription.as_webpush_info(),
@@ -906,20 +979,18 @@ def send_assignment_broadcast(request, assignment_id):
         if delivered_to_user:
             delivered_user_count += 1
 
-    if delivered_user_count == 0:
-        broadcast.delete()
-        messages.error(
-            request,
-            "알림을 받을 수 있는 구성원이 없어 전체 공지를 등록하지 않았습니다.",
-        )
-        return redirect("group_detail", group_id=group.id)
-
     broadcast.delivered_user_count = delivered_user_count
     broadcast.save(update_fields=["delivered_user_count"])
-    messages.success(
-        request,
-        f"전체 공지를 등록하고 구성원 {delivered_user_count}명에게 알림을 보냈습니다.",
-    )
+    if delivered_user_count:
+        messages.success(
+            request,
+            f"전체 공지를 알림함에 등록하고 {delivered_user_count}명에게 브라우저 알림을 보냈습니다.",
+        )
+    else:
+        messages.success(
+            request,
+            "전체 공지를 모든 구성원의 알림함에 등록했습니다.",
+        )
     return redirect("group_detail", group_id=group.id)
 
 
@@ -979,10 +1050,16 @@ def create_assignment(request, group_id):
     )
     form = AssignmentForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        assignment = form.save(commit=False)
-        assignment.group = group
-        assignment.created_by = request.user
-        assignment.save()
+        with transaction.atomic():
+            assignment = form.save(commit=False)
+            assignment.group = group
+            assignment.created_by = request.user
+            assignment.save()
+            record_assignment_history(
+                assignment=assignment,
+                actor=request.user,
+                action=AssignmentHistory.Action.CREATED,
+            )
         messages.success(request, "그룹에 과제를 등록했습니다.")
         return redirect("group_detail", group_id=group.id)
     return render(
@@ -1003,19 +1080,60 @@ def edit_assignment(request, assignment_id):
         and assignment.created_by_id != request.user.id
     ):
         raise PermissionDenied("과제 등록자 또는 그룹 관리자만 수정할 수 있습니다.")
-    original_due_at = assignment.due_at
+    original_values = {
+        "title": assignment.title,
+        "description": assignment.description,
+        "due_at": assignment.due_at,
+    }
     form = AssignmentForm(request.POST or None, instance=assignment)
     if request.method == "POST" and form.is_valid():
         submitted_due_at = form.cleaned_data["due_at"]
-        due_at_changed = original_due_at.replace(
+        due_at_changed = original_values["due_at"].replace(
             second=0, microsecond=0
         ) != submitted_due_at.replace(second=0, microsecond=0)
+        changes = {}
+        field_labels = {
+            "title": "과제명",
+            "description": "설명",
+            "due_at": "마감 시간",
+        }
+        for field_name, old_value in original_values.items():
+            new_value = form.cleaned_data[field_name]
+            if field_name == "due_at":
+                old_value = old_value.replace(second=0, microsecond=0)
+                new_value = new_value.replace(second=0, microsecond=0)
+            if old_value == new_value:
+                continue
+            if field_name == "due_at":
+                old_display = timezone.localtime(old_value).strftime("%Y-%m-%d %H:%M")
+                new_display = timezone.localtime(new_value).strftime("%Y-%m-%d %H:%M")
+            else:
+                old_display = old_value or "없음"
+                new_display = new_value or "없음"
+            changes[field_name] = {
+                "label": field_labels[field_name],
+                "before": old_display,
+                "after": new_display,
+            }
         with transaction.atomic():
             Assignment.objects.select_for_update().get(pk=assignment.pk)
-            form.save()
+            assignment = form.save()
+            if changes:
+                record_assignment_history(
+                    assignment=assignment,
+                    actor=request.user,
+                    action=AssignmentHistory.Action.UPDATED,
+                    changes=changes,
+                )
             if due_at_changed:
                 assignment.broadcasts.all().delete()
                 assignment.notification_records.all().delete()
+                assignment.site_notifications.filter(
+                    kind__in=[
+                        SiteNotification.Kind.DEADLINE,
+                        SiteNotification.Kind.BROADCAST,
+                    ]
+                ).delete()
         if due_at_changed:
             messages.success(
                 request,
@@ -1046,7 +1164,13 @@ def delete_assignment(request, assignment_id):
     ):
         raise PermissionDenied("과제 등록자 또는 그룹 관리자만 삭제할 수 있습니다.")
     group_id = assignment.group_id
-    assignment.delete()
+    with transaction.atomic():
+        record_assignment_history(
+            assignment=assignment,
+            actor=request.user,
+            action=AssignmentHistory.Action.DELETED,
+        )
+        assignment.delete()
     messages.success(request, "과제를 삭제했습니다.")
     return redirect("group_detail", group_id=group_id)
 

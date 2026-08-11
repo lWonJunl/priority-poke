@@ -3,17 +3,18 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.utils import timezone
 from pywebpush import WebPushException, webpush
 
+from .activity import create_site_notification
 from .models import (
     Assignment,
     AssignmentBroadcast,
     AssignmentNotification,
     AssignmentProgress,
     GroupMembership,
+    SiteNotification,
 )
 from .messages import (
     assignment_overdue_push_message,
@@ -83,9 +84,6 @@ def _notification_payload(assignment, slot):
 
 def send_overdue_assignment_broadcasts(now=None):
     """Create one overdue notice and push it to every current group member."""
-    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
-        raise ImproperlyConfigured("자동 전체 공지에 필요한 VAPID 키가 없습니다.")
-
     now = now or timezone.now()
     assignments = list(
         Assignment.objects.filter(
@@ -102,6 +100,7 @@ def send_overdue_assignment_broadcasts(now=None):
         "created": 0,
         "sent_users": 0,
         "sent_devices": 0,
+        "in_app": 0,
         "failed": 0,
     }
 
@@ -155,12 +154,23 @@ def send_overdue_assignment_broadcasts(now=None):
         delivered_user_count = 0
 
         for membership in memberships:
+            notification_body = assignment_overdue_push_message(
+                assignment.title, [visible_names]
+            )
+            create_site_notification(
+                user=membership.user,
+                assignment=assignment,
+                kind=SiteNotification.Kind.BROADCAST,
+                title="우선콕 마감 전체 공지",
+                body=notification_body,
+                url=f"/groups/{assignment.group_id}/",
+                dedupe_key=f"automatic-broadcast:{broadcast.id}",
+            )
+            summary["in_app"] += 1
             payload = json.dumps(
                 {
                     "title": "우선콕 마감 전체 공지",
-                    "body": assignment_overdue_push_message(
-                        assignment.title, [visible_names]
-                    ),
+                    "body": notification_body,
                     "url": f"/groups/{assignment.group_id}/",
                     "tag": f"assignment-broadcast-{assignment.id}",
                     "event": "overdue-broadcast",
@@ -170,7 +180,13 @@ def send_overdue_assignment_broadcasts(now=None):
                 ensure_ascii=False,
             )
             delivered_to_user = False
-            for subscription in membership.user.push_subscriptions.all():
+            subscriptions = (
+                membership.user.push_subscriptions.all()
+                if settings.WEBPUSH_VAPID_PRIVATE_KEY
+                and settings.WEBPUSH_VAPID_PUBLIC_KEY
+                else []
+            )
+            for subscription in subscriptions:
                 try:
                     webpush(
                         subscription_info=subscription.as_webpush_info(),
@@ -196,10 +212,7 @@ def send_overdue_assignment_broadcasts(now=None):
 
 
 def send_assignment_notifications(now=None):
-    """Send the current due slot once per incomplete user and assignment."""
-    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
-        raise ImproperlyConfigured("자동 푸시 발송에 필요한 VAPID 키가 없습니다.")
-
+    """Store the current due alert and push it when a browser is subscribed."""
     now = now or timezone.now()
     assignments = list(
         Assignment.objects.filter(due_at__lte=now + timedelta(hours=72))
@@ -214,7 +227,13 @@ def send_assignment_notifications(now=None):
         ).values("assignment_id", "user_id", "status")
     }
 
-    summary = {"sent_users": 0, "sent_devices": 0, "skipped": 0, "failed": 0}
+    summary = {
+        "sent_users": 0,
+        "sent_devices": 0,
+        "in_app": 0,
+        "skipped": 0,
+        "failed": 0,
+    }
     for assignment in assignments:
         slot = current_notification_slot(assignment.due_at, now)
         if slot is None:
@@ -227,11 +246,6 @@ def send_assignment_notifications(now=None):
                 (assignment.id, membership.user_id), AssignmentProgress.Status.TODO
             )
             if status == AssignmentProgress.Status.DONE:
-                summary["skipped"] += 1
-                continue
-
-            subscriptions = list(membership.user.push_subscriptions.all())
-            if not subscriptions:
                 summary["skipped"] += 1
                 continue
 
@@ -249,6 +263,26 @@ def send_assignment_notifications(now=None):
                 sent_devices = 0
                 errors = []
                 payload = _notification_payload(assignment, slot)
+                payload_data = json.loads(payload)
+                create_site_notification(
+                    user=membership.user,
+                    assignment=assignment,
+                    kind=SiteNotification.Kind.DEADLINE,
+                    title=payload_data["title"],
+                    body=payload_data["body"],
+                    url=payload_data["url"],
+                    dedupe_key=(
+                        f"deadline:{assignment.id}:"
+                        f"{slot.scheduled_for.isoformat()}"
+                    ),
+                )
+                summary["in_app"] += 1
+                subscriptions = (
+                    list(membership.user.push_subscriptions.all())
+                    if settings.WEBPUSH_VAPID_PRIVATE_KEY
+                    and settings.WEBPUSH_VAPID_PUBLIC_KEY
+                    else []
+                )
                 for subscription in subscriptions:
                     try:
                         webpush(
@@ -266,11 +300,11 @@ def send_assignment_notifications(now=None):
 
                 record.attempt_count += 1
                 record.last_error = "\n".join(errors)[:2000]
+                record.sent_at = now
                 if sent_devices:
-                    record.sent_at = now
                     summary["sent_users"] += 1
                     summary["sent_devices"] += sent_devices
-                else:
+                elif subscriptions:
                     summary["failed"] += 1
                 record.save(
                     update_fields=["attempt_count", "last_error", "sent_at"]

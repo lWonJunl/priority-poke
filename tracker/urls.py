@@ -21,6 +21,17 @@ urlpatterns = [
     path("courses/", views.courses, name="courses"),
     path("guide/", views.guide, name="guide"),
     path("mypage/", views.my_page, name="my_page"),
+    path("notifications/", views.notification_list, name="notification_list"),
+    path(
+        "notifications/<int:notification_id>/open/",
+        views.open_notification,
+        name="open_notification",
+    ),
+    path(
+        "notifications/read-all/",
+        views.mark_all_notifications_read,
+        name="mark_all_notifications_read",
+    ),
     path("mypage/delete/", views.delete_account, name="delete_account"),
     path("push/subscribe/", views.save_push_subscription, name="push_subscribe"),
     path(

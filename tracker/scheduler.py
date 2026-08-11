@@ -47,10 +47,6 @@ def start_notification_scheduler():
 
     if not settings.RUN_NOTIFICATION_SCHEDULER:
         return
-    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
-        logger.warning("Automatic push scheduler is disabled because VAPID keys are missing")
-        return
-
     with _start_lock:
         if _started:
             return

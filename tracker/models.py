@@ -218,6 +218,75 @@ class AssignmentBroadcast(models.Model):
         ]
 
 
+class SiteNotification(models.Model):
+    class Kind(models.TextChoices):
+        DEADLINE = "deadline", "마감 알림"
+        POKE = "poke", "찌르기"
+        BROADCAST = "broadcast", "전체 공지"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="site_notifications",
+    )
+    assignment = models.ForeignKey(
+        Assignment,
+        on_delete=models.SET_NULL,
+        related_name="site_notifications",
+        null=True,
+        blank=True,
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    title = models.CharField(max_length=120)
+    body = models.TextField()
+    url = models.CharField(max_length=300, blank=True)
+    dedupe_key = models.CharField(max_length=200)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "dedupe_key"],
+                name="unique_site_notification_for_user",
+            )
+        ]
+
+
+class AssignmentHistory(models.Model):
+    class Action(models.TextChoices):
+        CREATED = "created", "등록"
+        UPDATED = "updated", "수정"
+        DELETED = "deleted", "삭제"
+
+    group = models.ForeignKey(
+        ClassGroup,
+        on_delete=models.CASCADE,
+        related_name="assignment_history",
+    )
+    assignment = models.ForeignKey(
+        Assignment,
+        on_delete=models.SET_NULL,
+        related_name="history_entries",
+        null=True,
+        blank=True,
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="assignment_history_entries",
+        null=True,
+    )
+    action = models.CharField(max_length=10, choices=Action.choices)
+    assignment_title = models.CharField(max_length=150)
+    changes = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class EmailVerification(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
