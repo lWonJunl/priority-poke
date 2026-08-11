@@ -1591,3 +1591,71 @@ select:focus, input:focus, textarea:focus { border-color: #315bea; box-shadow: 0
     }
     .site-header nav.mobile-nav .user-chip { background: #182033; color: white; }
 }
+
+/* Notification inbox and shared assignment history */
+.notification-nav-link { align-items: center; display: inline-flex; gap: 5px; }
+.notification-count {
+    align-items: center;
+    background: var(--red);
+    border-radius: 999px;
+    color: white;
+    display: inline-flex;
+    font-size: .62rem;
+    font-weight: 850;
+    height: 18px;
+    justify-content: center;
+    min-width: 18px;
+    padding: 0 5px;
+}
+.notification-page-head { margin-bottom: 22px; }
+.notification-list { display: grid; gap: 10px; max-width: 900px; }
+.notification-item {
+    align-items: center;
+    box-shadow: none;
+    display: grid;
+    gap: 16px;
+    grid-template-columns: 82px minmax(0, 1fr) auto;
+    padding: 18px 20px;
+    position: relative;
+}
+.notification-item.unread { border-left: 4px solid var(--green); background: #fbfefc; }
+.notification-kind { background: var(--gray-soft); border-radius: 7px; color: var(--muted); font-size: .7rem; font-weight: 800; padding: 6px 8px; text-align: center; }
+.notification-kind.kind-poke { background: var(--red-soft); color: #aa3028; }
+.notification-kind.kind-broadcast { background: var(--yellow-soft); color: #8a5a00; }
+.notification-kind.kind-deadline { background: var(--green-soft); color: var(--green); }
+.notification-heading { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; }
+.notification-heading h2 { font-size: .95rem; margin: 0; }
+.notification-content p { color: #47514b; font-size: .82rem; margin: 5px 0; overflow-wrap: anywhere; }
+.notification-content time { color: var(--muted); font-size: .7rem; }
+.unread-label { color: var(--green); font-size: .66rem; font-weight: 850; }
+.notification-link { color: var(--green); font-size: .76rem; font-weight: 800; white-space: nowrap; }
+.notification-empty { max-width: 900px; }
+
+.assignment-history-section { margin-top: 48px; max-width: 900px; }
+.assignment-history-list { list-style: none; margin: 0; padding: 5px 20px; }
+.assignment-history-list > li { align-items: flex-start; border-bottom: 1px solid var(--border); display: grid; gap: 12px; grid-template-columns: 46px 1fr; padding: 15px 0; }
+.assignment-history-list > li:last-child { border-bottom: 0; }
+.history-action { border-radius: 6px; font-size: .67rem; font-weight: 850; padding: 4px 6px; text-align: center; }
+.history-action.action-created { background: var(--green-soft); color: var(--green); }
+.history-action.action-updated { background: var(--yellow-soft); color: #8a5a00; }
+.history-action.action-deleted { background: var(--red-soft); color: #ae332b; }
+.history-content > p { font-size: .82rem; margin: 0 0 4px; }
+.history-content > time { color: var(--muted); font-size: .68rem; }
+.history-content ul { display: grid; gap: 4px; list-style: none; margin: 8px 0; padding: 0; }
+.history-content ul li { align-items: baseline; color: var(--muted); display: grid; font-size: .72rem; gap: 7px; grid-template-columns: 70px minmax(0, 1fr) auto minmax(0, 1fr); }
+.history-content ul b { color: var(--text); }
+.history-content ul span { overflow-wrap: anywhere; }
+.history-content ul i { font-style: normal; }
+.inline-help-link { color: var(--green); display: inline-block; font-size: .72rem; font-weight: 750; margin-top: 7px; }
+.push-status-error { color: #a52d25 !important; display: block; margin-top: 7px !important; max-width: 560px; }
+
+@media (max-width: 560px) {
+    .site-header nav.mobile-nav .notification-nav-link { display: flex; justify-content: space-between; }
+    .notification-item { align-items: start; gap: 9px 11px; grid-template-columns: auto 1fr; padding: 15px; }
+    .notification-kind { grid-column: 1; }
+    .notification-content { grid-column: 2; }
+    .notification-link { grid-column: 2; }
+    .assignment-history-list { padding: 4px 14px; }
+    .history-content ul li { gap: 3px 6px; grid-template-columns: 1fr auto 1fr; }
+    .history-content ul b { grid-column: 1 / -1; }
+}

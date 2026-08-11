@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}우선콕{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'tracker/style.css' %}?v=20260811-7">
+    <link rel="stylesheet" href="{% static 'tracker/style.css' %}?v=20260811-8">
 </head>
 <body>
     <a class="skip-link" href="#main-content">본문으로 바로가기</a>
@@ -24,6 +24,7 @@
                 {% if user.is_authenticated %}
                     <a class="nav-link{% if request.resolver_match.url_name == 'dashboard' %} active{% endif %}" href="{% url 'dashboard' %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}>대시보드</a>
                     <a class="nav-link{% if request.resolver_match.url_name == 'courses' or request.resolver_match.url_name == 'group_detail' or request.resolver_match.url_name == 'group_manage' %} active{% endif %}" href="{% url 'courses' %}"{% if request.resolver_match.url_name == 'courses' or request.resolver_match.url_name == 'group_detail' or request.resolver_match.url_name == 'group_manage' %} aria-current="page"{% endif %}>내 그룹</a>
+                    <a class="nav-link notification-nav-link{% if request.resolver_match.url_name == 'notification_list' %} active{% endif %}" href="{% url 'notification_list' %}"{% if request.resolver_match.url_name == 'notification_list' %} aria-current="page"{% endif %}>알림{% if unread_notification_count %}<span class="notification-count" aria-label="읽지 않은 알림 {{ unread_notification_count }}개">{{ unread_notification_count }}</span>{% endif %}</a>
                     <a class="nav-link{% if request.resolver_match.url_name == 'guide' %} active{% endif %}" href="{% url 'guide' %}"{% if request.resolver_match.url_name == 'guide' %} aria-current="page"{% endif %}>이용 안내</a>
                     <a class="user-chip{% if request.resolver_match.url_name == 'my_page' %} active{% endif %}" href="{% url 'my_page' %}" aria-label="{{ user.username }} 마이페이지">{{ user.username }}</a>
                 {% else %}

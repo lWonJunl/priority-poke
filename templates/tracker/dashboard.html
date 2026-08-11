@@ -10,15 +10,18 @@
         <p class="muted">남은 시간과 내 진행 상태를 기준으로 정리했습니다.</p>
     </div>
     <div class="actions">
-        <button
-            class="button secondary"
-            id="enable-push"
-            type="button"
-            data-public-key="{{ vapid_public_key }}"
-            data-subscribe-url="{% url 'push_subscribe' %}"
-            data-test-url="{% url 'push_test' %}"
-            data-unsubscribe-url="{% url 'push_unsubscribe' %}"
-        >알림 켜기</button>
+        <div class="push-control">
+            <button
+                class="button secondary"
+                id="enable-push"
+                type="button"
+                data-public-key="{{ vapid_public_key }}"
+                data-subscribe-url="{% url 'push_subscribe' %}"
+                data-test-url="{% url 'push_test' %}"
+                data-unsubscribe-url="{% url 'push_unsubscribe' %}"
+            >알림 켜기</button>
+            <span id="push-status" class="sr-only" aria-live="polite" role="status"></span>
+        </div>
         <a class="button primary" href="{% url 'courses' %}">그룹 관리</a>
     </div>
 </section>

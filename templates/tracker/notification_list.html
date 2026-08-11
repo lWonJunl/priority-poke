@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}알림 · 우선콕{% endblock %}
+
+{% block content %}
+<section class="page-head notification-page-head">
+    <div>
+        <p class="eyebrow">NOTIFICATIONS</p>
+        <h1>알림</h1>
+        <p class="muted">놓친 마감 알림, 찌르기와 전체 공지를 최근 100개까지 확인합니다.</p>
+    </div>
+    {% if unread_notification_count %}
+        <form method="post" action="{% url 'mark_all_notifications_read' %}">
+            {% csrf_token %}<button class="button secondary" type="submit">모두 읽음 처리</button>
+        </form>
+    {% endif %}
+</section>
+
+<div class="notification-list">
+    {% for notification in notifications %}
+        <article class="notification-item card{% if not notification.read_at %} unread{% endif %}">
+            <span class="notification-kind kind-{{ notification.kind }}">{{ notification.get_kind_display }}</span>
+            <div class="notification-content">
+                <div class="notification-heading">
+                    <h2>{{ notification.title }}</h2>
+                    {% if not notification.read_at %}<span class="unread-label">새 알림</span>{% endif %}
+                </div>
+                <p>{{ notification.body }}</p>
+                <time datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"Y년 n월 j일 H:i" }}</time>
+            </div>
+            {% if notification.url %}<a class="notification-link" href="{% url 'open_notification' notification.id %}" aria-label="{{ notification.title }} 관련 화면 열기">확인하기 <span aria-hidden="true">→</span></a>{% endif %}
+        </article>
+    {% empty %}
+        <div class="empty card notification-empty">
+            <strong>아직 받은 알림이 없습니다.</strong>
+            <p>마감 알림, 친구의 찌르기와 전체 공지가 이곳에 저장됩니다.</p>
+            <div class="actions">
+                <a class="button secondary" href="{% url 'my_page' %}">알림 설정 확인</a>
+                <a class="button primary" href="{% url 'dashboard' %}">대시보드로 이동</a>
+            </div>
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

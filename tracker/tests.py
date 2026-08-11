@@ -15,6 +15,7 @@ from py_vapid import Vapid, b64urldecode
 from .models import (
     Assignment,
     AssignmentBroadcast,
+    AssignmentHistory,
     AssignmentNotification,
     AssignmentProgress,
     ClassGroup,
@@ -23,6 +24,7 @@ from .models import (
     LoginAttempt,
     PeerReminder,
     PushSubscription,
+    SiteNotification,
 )
 from .services import calculate_risk
 from .notifications import (
@@ -136,6 +138,46 @@ class AssignmentNotificationTests(TestCase):
             ).count(),
             1,
         )
+        self.assertEqual(
+            SiteNotification.objects.filter(
+                assignment=assignment,
+                user=self.user,
+                kind=SiteNotification.Kind.DEADLINE,
+            ).count(),
+            1,
+        )
+
+    @override_settings(
+        WEBPUSH_VAPID_PRIVATE_KEY="",
+        WEBPUSH_VAPID_PUBLIC_KEY="",
+    )
+    @patch("tracker.notifications.webpush")
+    def test_deadline_alert_is_saved_without_browser_subscription(
+        self, mocked_webpush
+    ):
+        self.user.push_subscriptions.all().delete()
+        now = timezone.now()
+        assignment = Assignment.objects.create(
+            group=self.group,
+            title="브라우저 없이 받는 과제",
+            due_at=now + timedelta(hours=20),
+            created_by=self.user,
+        )
+
+        result = send_assignment_notifications(now)
+
+        self.assertEqual(result["in_app"], 1)
+        mocked_webpush.assert_not_called()
+        notification = SiteNotification.objects.get(user=self.user)
+        self.assertEqual(notification.assignment, assignment)
+        self.assertIn("24시간", notification.body)
+        self.assertTrue(
+            AssignmentNotification.objects.filter(
+                assignment=assignment,
+                user=self.user,
+                sent_at__isnull=False,
+            ).exists()
+        )
 
     @override_settings(
         WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
@@ -226,6 +268,13 @@ class AssignmentNotificationTests(TestCase):
         self.assertEqual(
             payload["body"],
             "notify-user이 마감 지난 보고서의 마감 기한을 넘겼다는 소식입니다!!!",
+        )
+        self.assertTrue(
+            SiteNotification.objects.filter(
+                user=self.user,
+                assignment=assignment,
+                kind=SiteNotification.Kind.BROADCAST,
+            ).exists()
         )
 
     @override_settings(
@@ -363,6 +412,140 @@ class CollaborationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_notification_inbox_is_private_and_can_mark_all_read(self):
+        own_notification = SiteNotification.objects.create(
+            user=self.owner,
+            assignment=self.assignment,
+            kind=SiteNotification.Kind.DEADLINE,
+            title="우선콕 마감 알림",
+            body="연결 리스트 구현 마감이 가까워졌습니다.",
+            url=reverse("group_detail", args=[self.group.id]),
+            dedupe_key="test-owner-notification",
+        )
+        SiteNotification.objects.create(
+            user=self.friend,
+            kind=SiteNotification.Kind.POKE,
+            title="다른 사용자의 알림",
+            body="보이면 안 됩니다.",
+            dedupe_key="test-friend-notification",
+        )
+        self.client.force_login(self.owner)
+
+        page = self.client.get(reverse("notification_list"))
+
+        self.assertContains(page, own_notification.body)
+        self.assertNotContains(page, "다른 사용자의 알림")
+        self.assertContains(page, "읽지 않은 알림 1개")
+
+        response = self.client.post(reverse("mark_all_notifications_read"))
+
+        self.assertRedirects(response, reverse("notification_list"))
+        own_notification.refresh_from_db()
+        self.assertIsNotNone(own_notification.read_at)
+
+    def test_open_notification_marks_only_the_current_users_item_read(self):
+        notification = SiteNotification.objects.create(
+            user=self.owner,
+            assignment=self.assignment,
+            kind=SiteNotification.Kind.DEADLINE,
+            title="확인할 알림",
+            body="관련 그룹으로 이동합니다.",
+            url=reverse("group_detail", args=[self.group.id]),
+            dedupe_key="open-owner-notification",
+        )
+        other_notification = SiteNotification.objects.create(
+            user=self.friend,
+            kind=SiteNotification.Kind.POKE,
+            title="친구 알림",
+            body="소유자가 열 수 없습니다.",
+            dedupe_key="open-friend-notification",
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("open_notification", args=[notification.id]))
+
+        self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
+        notification.refresh_from_db()
+        self.assertIsNotNone(notification.read_at)
+        forbidden = self.client.get(
+            reverse("open_notification", args=[other_notification.id])
+        )
+        self.assertEqual(forbidden.status_code, 404)
+
+    def test_assignment_create_edit_and_delete_are_recorded(self):
+        self.client.force_login(self.owner)
+        create_response = self.client.post(
+            reverse("create_assignment", args=[self.group.id]),
+            {
+                "title": "변경 기록 과제",
+                "description": "처음 설명",
+                "due_at": (timezone.now() + timedelta(days=3)).strftime(
+                    "%Y-%m-%dT%H:%M"
+                ),
+            },
+        )
+        self.assertEqual(create_response.status_code, 302)
+        assignment = Assignment.objects.get(title="변경 기록 과제")
+
+        edit_response = self.client.post(
+            reverse("edit_assignment", args=[assignment.id]),
+            {
+                "title": "수정된 변경 기록 과제",
+                "description": "바뀐 설명",
+                "due_at": timezone.localtime(assignment.due_at).strftime(
+                    "%Y-%m-%dT%H:%M"
+                ),
+            },
+        )
+        self.assertEqual(edit_response.status_code, 302)
+        assignment.refresh_from_db()
+        delete_response = self.client.post(
+            reverse("delete_assignment", args=[assignment.id])
+        )
+        self.assertEqual(delete_response.status_code, 302)
+
+        history = list(
+            AssignmentHistory.objects.filter(group=self.group).order_by("created_at")
+        )
+        self.assertEqual(
+            [entry.action for entry in history],
+            [
+                AssignmentHistory.Action.CREATED,
+                AssignmentHistory.Action.UPDATED,
+                AssignmentHistory.Action.DELETED,
+            ],
+        )
+        self.assertEqual(history[1].changes["title"]["before"], "변경 기록 과제")
+        self.assertEqual(
+            history[1].changes["title"]["after"], "수정된 변경 기록 과제"
+        )
+        self.assertIsNone(history[2].assignment)
+
+        page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertContains(page, "최근 과제 변경 기록")
+        self.assertContains(page, "수정된 변경 기록 과제")
+
+    def test_empty_group_page_offers_first_assignment_action(self):
+        self.assignment.delete()
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("group_detail", args=[self.group.id]))
+
+        self.assertContains(response, "등록된 과제가 없습니다.")
+        self.assertContains(response, "첫 과제 등록")
+
+    @override_settings(DEBUG=False)
+    def test_missing_page_uses_helpful_error_screen(self):
+        response = self.client.get("/page-that-does-not-exist/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(
+            response,
+            "페이지를 찾을 수 없습니다.",
+            status_code=404,
+        )
+        self.assertContains(response, "첫 화면으로 이동", status_code=404)
 
     @override_settings(
         REFRESH_RATE_LIMIT_REQUESTS=1,
@@ -960,6 +1143,12 @@ class CollaborationTests(TestCase):
                 delivered_count=1,
             ).exists()
         )
+        reminder_notification = SiteNotification.objects.get(
+            user=self.friend,
+            assignment=self.assignment,
+            kind=SiteNotification.Kind.POKE,
+        )
+        self.assertEqual(reminder_notification.body, payload["body"])
 
     @override_settings(
         WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
@@ -1359,6 +1548,15 @@ class CollaborationTests(TestCase):
             scheduled_for=self.assignment.due_at - timedelta(hours=24),
             sent_at=timezone.now(),
         )
+        site_notification = SiteNotification.objects.create(
+            user=self.owner,
+            assignment=self.assignment,
+            kind=SiteNotification.Kind.DEADLINE,
+            title="기존 마감 알림",
+            body="수정 전 마감 시간 기준 알림입니다.",
+            url=reverse("group_detail", args=[self.group.id]),
+            dedupe_key="old-deadline-notification",
+        )
         self.client.force_login(self.owner)
 
         response = self.client.post(
@@ -1380,6 +1578,9 @@ class CollaborationTests(TestCase):
         )
         self.assertFalse(
             AssignmentNotification.objects.filter(id=notification.id).exists()
+        )
+        self.assertFalse(
+            SiteNotification.objects.filter(id=site_notification.id).exists()
         )
 
     def test_editing_only_assignment_content_preserves_broadcast(self):
