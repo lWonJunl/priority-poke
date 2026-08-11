@@ -1420,7 +1420,7 @@ class CollaborationTests(TestCase):
         self.assignment.refresh_from_db()
         self.assertEqual(self.assignment.title, "지난 할 일 수정")
 
-    def test_new_assignment_still_requires_a_future_due_date(self):
+    def test_new_assignment_can_use_a_past_due_date(self):
         self.client.force_login(self.owner)
 
         response = self.client.post(
@@ -1434,12 +1434,14 @@ class CollaborationTests(TestCase):
             },
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertFormError(
-            response.context["form"],
-            "due_at",
-            "현재보다 이후의 마감 시간을 입력하세요.",
+        self.assertRedirects(
+            response,
+            reverse("group_detail", args=[self.group.id]),
         )
+        assignment = Assignment.objects.get(title="이미 지난 할 일")
+        self.assertLess(assignment.due_at, timezone.now())
+        page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertContains(page, "마감 초과")
 
     def test_member_cannot_use_owner_management_actions(self):
         membership = GroupMembership.objects.create(
