@@ -94,6 +94,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "tracker.middleware.SecurityHeadersMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -158,6 +159,16 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+
+if PRODUCTION:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "priority_poke_cache",
+            "TIMEOUT": 300,
+            "OPTIONS": {"MAX_ENTRIES": 10000},
         }
     }
 
@@ -234,6 +245,9 @@ SENSITIVE_POST_RATE_LIMIT_REQUESTS = int(
 SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS = int(
     os.environ.get("SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS", "60")
 )
+MAX_PUSH_SUBSCRIPTIONS_PER_USER = max(
+    1, int(os.environ.get("MAX_PUSH_SUBSCRIPTIONS_PER_USER", "10"))
+)
 EMAIL_VERIFICATION_MAX_AGE_SECONDS = int(
     os.environ.get("EMAIL_VERIFICATION_MAX_AGE_SECONDS", "86400")
 )
@@ -246,7 +260,9 @@ if PRODUCTION:
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "3600"))
+    SECURE_HSTS_SECONDS = int(
+        os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "31536000")
+    )
     SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool(
         "DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", False
     )

@@ -33,10 +33,10 @@
                         {% if membership.role == 'member' %}
                             <button name="action" value="make_owner" type="submit">관리자 지정</button>
                         {% else %}
-                            <button name="action" value="make_member" type="submit"{% if membership.user == user %} onclick="return confirm('내 관리자 권한을 해제할까요?');"{% endif %}>권한 해제</button>
+                            <button name="action" value="make_member" type="submit"{% if membership.user == user %} data-confirm="내 관리자 권한을 해제할까요?"{% endif %}>권한 해제</button>
                         {% endif %}
                         {% if membership.user != user %}
-                            <button class="remove" name="action" value="remove" type="submit" onclick="return confirm('이 구성원을 내보낼까요?');">내보내기</button>
+                            <button class="remove" name="action" value="remove" type="submit" data-confirm="이 구성원을 내보낼까요?">내보내기</button>
                         {% endif %}
                     </form>
                 </div>
@@ -49,7 +49,7 @@
             <strong id="delete-group-title">그룹 삭제</strong>
             <p>등록된 과제와 구성원 기록이 모두 삭제되며 복구할 수 없습니다.</p>
         </div>
-        <form method="post" action="{% url 'delete_group' group.id %}" class="delete-group-form" onsubmit="return confirm('그룹과 모든 과제를 영구 삭제할까요?');">
+        <form method="post" action="{% url 'delete_group' group.id %}" class="delete-group-form" data-confirm="그룹과 모든 과제를 영구 삭제할까요?">
             {% csrf_token %}
             <label for="group-confirmation">삭제하려면 그룹 이름 <b>{{ group.name }}</b>을 입력하세요.</label>
             <div>

@@ -15,7 +15,7 @@
         </div>
     {% endif %}
 
-    <form method="post" class="auth-form" onsubmit="return confirm('회원 탈퇴를 진행할까요?');">
+    <form method="post" class="auth-form" data-confirm="회원 탈퇴를 진행할까요?">
         {% csrf_token %}
         {% if form.non_field_errors %}<div class="form-error-box">{% for error in form.non_field_errors %}{{ error }}{% endfor %}</div>{% endif %}
         {% for field in form %}

@@ -44,7 +44,7 @@
                 {% if is_owner or row.assignment.created_by == user %}
                     <div class="item-admin-actions">
                         <a href="{% url 'edit_assignment' row.assignment.id %}">수정</a>
-                        <form method="post" action="{% url 'delete_assignment' row.assignment.id %}" onsubmit="return confirm('이 과제를 삭제할까요?');">
+                        <form method="post" action="{% url 'delete_assignment' row.assignment.id %}" data-confirm="이 과제를 삭제할까요?">
                             {% csrf_token %}<button type="submit">삭제</button>
                         </form>
                     </div>
@@ -52,7 +52,7 @@
             </div>
             <form method="post" action="{% url 'update_progress' row.assignment.id %}">
                 {% csrf_token %}
-                <select name="status" data-assignment-progress-select onchange="this.form.submit()" aria-label="{{ row.assignment.title }} 진행 상태">
+                <select name="status" data-assignment-progress-select data-auto-submit aria-label="{{ row.assignment.title }} 진행 상태">
                     {% for value, label in status_choices %}
                         <option value="{{ value }}" {% if row.status == value %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
@@ -93,11 +93,11 @@
                                 </div>
                                 {% if item.membership.user != user and item.status != 'done' %}
                                     {% if item.can_remind %}
-                                        <form data-member-poke-action {% if not row.poke_window_open %}hidden{% endif %} method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 찌를까요?');">
+                                        <form data-member-poke-action {% if not row.poke_window_open %}hidden{% endif %} method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" data-confirm="이 구성원을 찌를까요?">
                                             {% csrf_token %}<button class="poke-button" type="submit" aria-label="{{ item.membership.user.username }}님 찌르기"><span aria-hidden="true">👉</span> 찌르기</button>
                                         </form>
                                     {% elif item.recently_reminded %}
-                                        <form data-member-poke-action {% if not row.poke_window_open %}hidden{% endif %} method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 다시 찌를까요?');">
+                                        <form data-member-poke-action {% if not row.poke_window_open %}hidden{% endif %} method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" data-confirm="이 구성원을 다시 찌를까요?">
                                             {% csrf_token %}
                                             <button
                                                 class="poke-button poke-cooldown"
@@ -119,7 +119,7 @@
                                 <strong>마감까지 3시간도 남지 않았습니다.</strong>
                                 <span data-incomplete-count-label>미완료 {{ row.incomplete_members|length }}명 · 상태를 확인한 뒤 전체 공지를 보낼 수 있습니다.</span>
                             </div>
-                            <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('위 미완료 구성원을 공개하고 그룹 전체에 한 번만 공지를 보낼까요?');">
+                            <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" data-confirm="위 미완료 구성원을 공개하고 그룹 전체에 한 번만 공지를 보낼까요?">
                                 {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 공지</button>
                             </form>
                         </div>
@@ -174,7 +174,7 @@
 
 <section class="leave-group-row">
     <div><strong>이 그룹에서 나가기</strong><p>나가면 이 그룹의 과제와 내 진행 상태를 더 이상 확인할 수 없습니다.</p></div>
-    <form method="post" action="{% url 'leave_group' group.id %}" onsubmit="return confirm('이 그룹에서 나갈까요?');">
+    <form method="post" action="{% url 'leave_group' group.id %}" data-confirm="이 그룹에서 나갈까요?">
         {% csrf_token %}<button class="button danger-button" type="submit">그룹 나가기</button>
     </form>
 </section>
