@@ -416,6 +416,9 @@ class CollaborationTests(TestCase):
         landing_response = self.client.get(reverse("landing"))
         self.assertEqual(landing_response.status_code, 200)
         self.assertContains(landing_response, "무료로 시작하기")
+        self.assertContains(landing_response, "상태 공유와 찌르기")
+        self.assertContains(landing_response, "전체 공지와 마감 알림")
+        self.assertContains(landing_response, "종이폭죽 팝업")
 
         login_response = self.client.post(
             reverse("login"),

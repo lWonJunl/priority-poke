@@ -1,35 +1,38 @@
 {% extends "base.html" %}
 
-{% block title %}우선콕 · 급한 과제부터 콕{% endblock %}
+{% block title %}우선콕 · 친구와 함께 놓치지 않는 마감{% endblock %}
 
 {% block content %}
 <section class="landing-hero">
     <div class="landing-copy">
-        <p class="eyebrow">함께 쓰는 과제 우선순위</p>
-        <h1><span class="landing-title-main">급한 과제부터</span><span class="landing-title-accent">한눈에, 우선콕.</span></h1>
-        <p class="landing-description">과제는 그룹과 함께 공유하고, 내 진행 상태는 나답게 관리하세요. 우선콕이 남은 시간을 분석해 지금 해야 할 일을 먼저 보여드립니다.</p>
+        <p class="eyebrow">친구와 함께 끝내는 마감 관리</p>
+        <h1><span class="landing-title-main">잊기 전에 콕,</span><span class="landing-title-accent">함께하면 우선콕.</span></h1>
+        <p class="landing-description">할 일과 마감을 그룹에 한 번만 등록하세요. 우선콕이 급한 순서를 알려주고, 친구들의 진행 상태와 놓친 사람까지 함께 챙겨드립니다.</p>
         <div class="landing-actions">
             <a class="button primary landing-primary" href="{% url 'signup' %}">무료로 시작하기</a>
             <a class="button secondary" href="{% url 'login' %}">로그인</a>
         </div>
         <div class="landing-trust">
-            <span>초대 코드로 간편하게</span>
-            <span>개인별 진행 상태</span>
-            <span>마감·찌르기 알림</span>
+            <span>10초 이내 상태 반영</span>
+            <span>과제별 친구 찌르기</span>
+            <span>마감 알림·전체 공지</span>
         </div>
     </div>
 
-    <div class="landing-preview" aria-label="과제 위험도 미리보기">
+    <div class="landing-preview" aria-label="그룹 과제 관리 미리보기">
         <div class="preview-window">
-            <div class="preview-top"><i></i><i></i><i></i><span>오늘의 과제</span></div>
+            <div class="preview-top"><i></i><i></i><i></i><span>자료구조 스터디 · 오늘의 과제</span></div>
             <div class="preview-summary">
                 <article class="preview-count danger"><span>위험</span><strong>2</strong><small>24시간 이내</small></article>
                 <article class="preview-count warning"><span>주의</span><strong>3</strong><small>24~72시간</small></article>
                 <article class="preview-count safe"><span>안전</span><strong>5</strong><small>72시간 초과</small></article>
             </div>
             <div class="preview-task risk-danger"><div><small>자료구조</small><strong>연결 리스트 구현</strong><span>18시간 남음</span></div><b>위험</b></div>
-            <div class="preview-task risk-warning"><div><small>운영체제</small><strong>프로세스 보고서</strong><span>2일 4시간 남음</span></div><b>주의</b></div>
-            <div class="preview-task risk-safe"><div><small>데이터베이스</small><strong>ERD 설계</strong><span>6일 남음</span></div><b>안전</b></div>
+            <div class="preview-collaboration">
+                <div><span class="preview-member doing">jiwon · 진행 중</span><span class="preview-member done">minseo · 완료</span></div>
+                <button type="button" tabindex="-1"><span aria-hidden="true">👉</span> 찌르기</button>
+            </div>
+            <div class="preview-notice"><span aria-hidden="true">📢</span><div><strong>전체 공지</strong><p>jiwon이 아직도 연결 리스트 구현을 하지 않았답니다!!</p></div></div>
         </div>
     </div>
 </section>
@@ -37,30 +40,30 @@
 <section class="landing-features">
     <div class="landing-section-head">
         <p class="eyebrow">왜 우선콕인가요?</p>
-        <h2>일정 공유는 가볍게,<br>우선순위는 분명하게.</h2>
-        <p>흩어진 과제와 마감을 한곳에 모으고, 필요한 순간에만 알림을 받으세요.</p>
+        <h2>누가 무엇을 해야 하는지,<br>새로고침 없이 분명하게.</h2>
+        <p>혼자 기억하는 과제 목록을 넘어 친구들과 서로 챙기는 흐름을 만듭니다.</p>
     </div>
     <div class="feature-grid">
-        <article><span class="feature-icon red">01</span><h3>놓치지 않는 우선순위</h3><p>남은 시간에 따라 마감 초과·위험·주의·안전으로 자동 분류합니다.</p></article>
-        <article><span class="feature-icon green">02</span><h3>한 번만 등록하는 과제</h3><p>한 사람이 등록하면 그룹 구성원 모두가 같은 과제 정보를 확인합니다.</p></article>
-        <article><span class="feature-icon yellow">03</span><h3>부담 없는 협업</h3><p>진행 상태를 확인하고 필요한 친구에게 가볍게 찌르기 알림을 보냅니다.</p></article>
+        <article><span class="feature-icon red">01</span><h3>실시간 위험도</h3><p>남은 시간에 따라 마감 초과·위험·주의·여유로 분류하고 화면에서 자동으로 갱신합니다.</p></article>
+        <article><span class="feature-icon green">02</span><h3>상태 공유와 찌르기</h3><p>친구의 시작 전·진행 중·완료 상태를 확인하고, 필요한 사람에게 과제별로 찌르기 알림을 보냅니다.</p></article>
+        <article><span class="feature-icon yellow">03</span><h3>전체 공지와 마감 알림</h3><p>마감 전에는 미완료자를 함께 확인하고, 마감 순간에는 자동 공지와 종이폭죽 팝업으로 알려줍니다.</p></article>
     </div>
 </section>
 
 <section class="landing-flow">
     <div class="landing-section-head">
         <p class="eyebrow">3단계로 시작하기</p>
-        <h2>만들고, 초대하고, 완료하세요.</h2>
+        <h2>만들고, 공유하고, 함께 완료하세요.</h2>
     </div>
     <ol class="landing-flow-list">
-        <li><span>1</span><div><strong>그룹 만들기</strong><p>수업이나 팀 이름으로 새 그룹을 만드세요.</p></div></li>
-        <li><span>2</span><div><strong>친구 초대하기</strong><p>8자리 초대 코드만 전달하면 참여가 끝납니다.</p></div></li>
-        <li><span>3</span><div><strong>우선순위대로 완료하기</strong><p>대시보드에서 급한 과제부터 처리하세요.</p></div></li>
+        <li><span>1</span><div><strong>그룹 만들기</strong><p>이름과 설명을 입력하고 진행 상태 공개 여부를 선택하세요.</p></div></li>
+        <li><span>2</span><div><strong>과제와 상태 공유하기</strong><p>초대 코드로 친구를 모으고 과제와 각자의 진행 상황을 함께 확인하세요.</p></div></li>
+        <li><span>3</span><div><strong>놓친 친구까지 챙기기</strong><p>급한 과제부터 처리하고 찌르기와 전체 공지로 서로의 마감을 챙기세요.</p></div></li>
     </ol>
 </section>
 
 <section class="landing-cta">
-    <div><p class="eyebrow">지금 바로 시작하세요</p><h2>다음 마감은 놓치지 않도록.</h2></div>
+    <div><p class="eyebrow">지금 바로 시작하세요</p><h2>이번에는 모두 함께, 제시간에.</h2></div>
     <a class="button primary" href="{% url 'signup' %}">우선콕 시작하기</a>
 </section>
 {% endblock %}
