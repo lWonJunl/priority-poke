@@ -1,4 +1,5 @@
 import json
+import socket
 from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
@@ -34,6 +35,7 @@ from .notifications import (
     send_overdue_assignment_broadcasts,
 )
 from .verification import cleanup_expired_email_verifications
+from .push import NoRedirectSession, is_safe_push_endpoint, safe_webpush
 
 
 class DeploymentCommandTests(TestCase):
@@ -53,6 +55,108 @@ class DeploymentCommandTests(TestCase):
         self.assertEqual(len(b64urldecode(public_key.encode())), 65)
         self.assertIsNotNone(Vapid.from_string(private_key).private_key)
         self.assertIn("GitHub에 올리지 마세요", stderr.getvalue())
+
+
+class PushSecurityTests(TestCase):
+    public_dns_answer = [
+        (
+            socket.AF_INET,
+            socket.SOCK_STREAM,
+            socket.IPPROTO_TCP,
+            "",
+            ("93.184.216.34", 443),
+        )
+    ]
+
+    @patch("tracker.push.socket.getaddrinfo")
+    def test_default_browser_push_providers_are_allowed(self, mocked_dns):
+        cache.clear()
+        mocked_dns.return_value = self.public_dns_answer
+        endpoints = [
+            "https://fcm.googleapis.com/fcm/send/example",
+            "https://updates.push.services.mozilla.com/wpush/v2/example",
+            "https://web.push.apple.com/example",
+            "https://wns2-by3p.notify.windows.com/example",
+        ]
+        for endpoint in endpoints:
+            with self.subTest(endpoint=endpoint):
+                self.assertTrue(is_safe_push_endpoint(endpoint))
+        self.assertFalse(
+            is_safe_push_endpoint("https://fcm.googleapis.com.attacker.example/push")
+        )
+        self.assertFalse(
+            is_safe_push_endpoint("https://user@fcm.googleapis.com/push")
+        )
+        self.assertFalse(
+            is_safe_push_endpoint("https://fcm.googleapis.com:8443/push")
+        )
+
+    @override_settings(WEBPUSH_ALLOWED_HOSTS=("push.example.test",))
+    @patch("tracker.push.socket.getaddrinfo")
+    def test_endpoint_requires_an_allowed_host_with_public_dns(self, mocked_dns):
+        cache.clear()
+        mocked_dns.return_value = self.public_dns_answer
+        self.assertTrue(
+            is_safe_push_endpoint("https://push.example.test/subscription")
+        )
+        self.assertFalse(
+            is_safe_push_endpoint("https://attacker.example.test/subscription")
+        )
+        self.assertFalse(is_safe_push_endpoint("https://127.0.0.1/internal"))
+        self.assertFalse(is_safe_push_endpoint("https://localhost/internal"))
+        self.assertFalse(
+            is_safe_push_endpoint("https://169.254.169.254/latest/meta-data")
+        )
+
+        cache.clear()
+        mocked_dns.return_value = [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("10.0.0.4", 443),
+            )
+        ]
+        self.assertFalse(
+            is_safe_push_endpoint("https://push.example.test/subscription")
+        )
+
+    @override_settings(
+        WEBPUSH_ALLOWED_HOSTS=("push.example.test",),
+        WEBPUSH_TIMEOUT_SECONDS=7,
+    )
+    @patch("tracker.push.socket.getaddrinfo")
+    @patch("tracker.push.webpush")
+    def test_safe_webpush_forces_timeout_and_no_redirect_session(
+        self, mocked_webpush, mocked_dns
+    ):
+        cache.clear()
+        mocked_dns.return_value = self.public_dns_answer
+        subscription = {
+            "endpoint": "https://push.example.test/subscription",
+            "keys": {"p256dh": "B" * 87, "auth": "A" * 22},
+        }
+
+        safe_webpush(
+            subscription_info=subscription,
+            data="payload",
+            vapid_private_key="test-private-key",
+            vapid_claims={"sub": "mailto:test@example.com"},
+        )
+
+        kwargs = mocked_webpush.call_args.kwargs
+        self.assertEqual(kwargs["timeout"], 7)
+        self.assertIsInstance(kwargs["requests_session"], NoRedirectSession)
+
+        with patch("requests.Session.request") as parent_request:
+            session = NoRedirectSession()
+            session.request(
+                "POST",
+                "https://push.example.test/subscription",
+                allow_redirects=True,
+            )
+        self.assertFalse(parent_request.call_args.kwargs["allow_redirects"])
 
 
 class RiskCalculationTests(TestCase):
@@ -118,7 +222,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_same_slot_is_sent_only_once(self, mocked_webpush):
         now = timezone.now()
         assignment = Assignment.objects.create(
@@ -153,7 +257,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PRIVATE_KEY="",
         WEBPUSH_VAPID_PUBLIC_KEY="",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_deadline_alert_is_saved_without_browser_subscription(
         self, mocked_webpush
     ):
@@ -186,7 +290,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_done_assignment_does_not_send(self, mocked_webpush):
         now = timezone.now()
         assignment = Assignment.objects.create(
@@ -212,7 +316,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_overdue_assignment_sends_again_in_next_six_hour_slot(
         self, mocked_webpush
     ):
@@ -237,7 +341,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_due_assignment_creates_notice_and_push_once(self, mocked_webpush):
         now = timezone.now()
         self.group.show_member_progress = True
@@ -284,7 +388,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_automatic_notice_is_separate_from_manual_notice(self, mocked_webpush):
         now = timezone.now()
         self.group.show_member_progress = True
@@ -347,7 +451,7 @@ class AssignmentNotificationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.notifications.webpush")
+    @patch("tracker.notifications.safe_webpush")
     def test_automatic_notice_waits_until_due_and_skips_completed(
         self, mocked_webpush
     ):
@@ -862,6 +966,7 @@ class CollaborationTests(TestCase):
         cache.clear()
         self.client.force_login(self.owner)
         first = self.client.post(reverse("join_group"), {"invite_code": "INVALID1"})
+        cache.clear()
         second = self.client.post(reverse("join_group"), {"invite_code": "INVALID2"})
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 429)
@@ -891,6 +996,31 @@ class CollaborationTests(TestCase):
         self.assertNotEqual(first_push.status_code, 429)
         self.assertEqual(second_push.status_code, 429)
         cache.clear()
+
+    @override_settings(
+        SENSITIVE_POST_RATE_LIMIT_REQUESTS=1,
+        SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS=60,
+    )
+    def test_password_change_and_account_delete_are_rate_limited(self):
+        self.client.force_login(self.owner)
+        password_change_data = {
+            "old_password": "wrong-password",
+            "new_password1": "changed-test-pass-456",
+            "new_password2": "changed-test-pass-456",
+        }
+        first_change = self.client.post(reverse("password_change"), password_change_data)
+        second_change = self.client.post(reverse("password_change"), password_change_data)
+        self.assertNotEqual(first_change.status_code, 429)
+        self.assertEqual(second_change.status_code, 429)
+
+        first_delete = self.client.post(
+            reverse("delete_account"), {"password": "wrong-password"}
+        )
+        second_delete = self.client.post(
+            reverse("delete_account"), {"password": "wrong-password"}
+        )
+        self.assertNotEqual(first_delete.status_code, 429)
+        self.assertEqual(second_delete.status_code, 429)
 
     def test_authenticated_user_can_change_password(self):
         self.client.force_login(self.owner)
@@ -974,7 +1104,8 @@ class CollaborationTests(TestCase):
         )
         self.assertTrue(Assignment.objects.filter(id=assignment_id).exists())
 
-    def test_user_can_save_and_delete_push_subscription(self):
+    @patch("tracker.views.is_safe_push_endpoint", return_value=True)
+    def test_user_can_save_and_delete_push_subscription(self, _mocked_endpoint_check):
         self.client.force_login(self.owner)
         subscription = {
             "endpoint": "https://push.example.test/subscription-1",
@@ -1002,7 +1133,10 @@ class CollaborationTests(TestCase):
             PushSubscription.objects.filter(endpoint=subscription["endpoint"]).exists()
         )
 
-    def test_push_subscription_rejects_invalid_stolen_and_excess_entries(self):
+    @patch("tracker.views.is_safe_push_endpoint", return_value=True)
+    def test_push_subscription_rejects_invalid_stolen_and_excess_entries(
+        self, _mocked_endpoint_check
+    ):
         endpoint = "https://push.example.test/friend-device"
         PushSubscription.objects.create(
             user=self.friend,
@@ -1212,21 +1346,25 @@ class CollaborationTests(TestCase):
         REFRESH_RATE_LIMIT_WINDOW_SECONDS=60,
         REFRESH_RATE_LIMIT_BLOCK_SECONDS=60,
     )
-    def test_group_live_state_is_excluded_from_refresh_rate_limit(self):
+    @override_settings(
+        LIVE_STATE_RATE_LIMIT_REQUESTS=2,
+        LIVE_STATE_RATE_LIMIT_WINDOW_SECONDS=60,
+    )
+    def test_group_live_state_has_a_separate_rate_limit(self):
         cache.clear()
         self.client.force_login(self.owner)
         url = reverse("group_live_state", args=[self.group.id])
 
         responses = [self.client.get(url) for _ in range(3)]
 
-        self.assertEqual([response.status_code for response in responses], [200, 200, 200])
+        self.assertEqual([response.status_code for response in responses], [200, 200, 429])
 
     @override_settings(
         WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.views.webpush")
+    @patch("tracker.views.safe_webpush")
     def test_shared_progress_and_peer_reminder(self, mocked_webpush):
         self.group.show_member_progress = True
         self.group.save(update_fields=["show_member_progress"])
@@ -1258,7 +1396,7 @@ class CollaborationTests(TestCase):
             "빨리 해라ㅋ"
         )
         with patch(
-            "tracker.messages.random.choice", return_value=reminder_template
+            "tracker.messages.secrets.choice", return_value=reminder_template
         ) as mocked_choice:
             response = self.client.post(
                 reverse(
@@ -1294,7 +1432,7 @@ class CollaborationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.views.webpush")
+    @patch("tracker.views.safe_webpush")
     def test_peer_reminder_is_limited_to_once_per_30_minutes(self, mocked_webpush):
         self.group.show_member_progress = True
         self.group.save(update_fields=["show_member_progress"])
@@ -1338,7 +1476,7 @@ class CollaborationTests(TestCase):
         self.assertContains(response, "data-poke-available-at=")
         self.assertContains(response, "poke-cooldown")
 
-    @patch("tracker.views.webpush")
+    @patch("tracker.views.safe_webpush")
     def test_peer_reminder_is_hidden_and_rejected_in_safe_range(
         self, mocked_webpush
     ):
@@ -1392,7 +1530,7 @@ class CollaborationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.views.webpush")
+    @patch("tracker.views.safe_webpush")
     def test_assignment_broadcast_notifies_everyone_and_is_saved_once(
         self, mocked_webpush
     ):
@@ -1483,7 +1621,7 @@ class CollaborationTests(TestCase):
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
         WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
     )
-    @patch("tracker.views.webpush")
+    @patch("tracker.views.safe_webpush")
     def test_assignment_broadcast_rejects_invalid_conditions(self, mocked_webpush):
         GroupMembership.objects.create(group=self.group, user=self.friend)
         self.client.force_login(self.owner)

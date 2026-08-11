@@ -5,6 +5,8 @@ from django.conf import settings
 from django.core.cache import cache
 from django.shortcuts import render
 
+from .rate_limit import increment_rate_limit
+
 
 class SecurityHeadersMiddleware:
     """Apply a restrictive baseline CSP and disable unused browser capabilities."""
@@ -42,10 +44,12 @@ class RefreshRateLimitMiddleware:
     sensitive_post_paths = {
         "/admin/login/",
         "/accounts/login/",
+        "/accounts/password/change/",
         "/accounts/signup/",
         "/accounts/password/reset/",
         "/accounts/verification/resend/",
         "/groups/join/",
+        "/mypage/delete/",
         "/push/test/",
     }
 
@@ -57,6 +61,11 @@ class RefreshRateLimitMiddleware:
             response = self.check_sensitive_post(request)
             if response is not None:
                 return response
+        if request.method in {"GET", "HEAD"} and self.is_live_state(request.path):
+            response = self.check_live_state(request)
+            if response is not None:
+                return response
+            return self.get_response(request)
         if request.method not in {"GET", "HEAD"} or self.is_excluded(request.path):
             return self.get_response(request)
 
@@ -71,14 +80,7 @@ class RefreshRateLimitMiddleware:
         window_seconds = settings.REFRESH_RATE_LIMIT_WINDOW_SECONDS
         window = int(time.time() // window_seconds)
         count_key = f"refresh-limit:count:{digest}:{window}"
-        if cache.add(count_key, 1, timeout=window_seconds + 1):
-            count = 1
-        else:
-            try:
-                count = cache.incr(count_key)
-            except ValueError:
-                cache.set(count_key, 1, timeout=window_seconds + 1)
-                count = 1
+        count = increment_rate_limit(count_key, window_seconds)
 
         if count > settings.REFRESH_RATE_LIMIT_REQUESTS:
             cache.set(block_key, True, timeout=block_seconds)
@@ -91,15 +93,18 @@ class RefreshRateLimitMiddleware:
         window_seconds = settings.SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS
         window = int(time.time() // window_seconds)
         key = f"sensitive-post-limit:{digest}:{window}"
-        if cache.add(key, 1, timeout=window_seconds + 1):
-            count = 1
-        else:
-            try:
-                count = cache.incr(key)
-            except ValueError:
-                cache.set(key, 1, timeout=window_seconds + 1)
-                count = 1
+        count = increment_rate_limit(key, window_seconds)
         if count > settings.SENSITIVE_POST_RATE_LIMIT_REQUESTS:
+            return self.blocked_response(request, window_seconds)
+        return None
+
+    def check_live_state(self, request):
+        identity = self.identity_for(request)
+        window_seconds = settings.LIVE_STATE_RATE_LIMIT_WINDOW_SECONDS
+        window = int(time.time() // window_seconds)
+        key = f"live-state-limit:{identity}:{window}"
+        count = increment_rate_limit(key, window_seconds)
+        if count > settings.LIVE_STATE_RATE_LIMIT_REQUESTS:
             return self.blocked_response(request, window_seconds)
         return None
 
@@ -110,11 +115,14 @@ class RefreshRateLimitMiddleware:
         return f"ip:{request.META.get('REMOTE_ADDR', 'unknown')}"
 
     @staticmethod
+    def is_live_state(path):
+        return path.startswith("/groups/") and path.endswith("/live-state/")
+
+    @staticmethod
     def is_excluded(path):
         static_path = f"/{settings.STATIC_URL.lstrip('/')}"
         return (
             path.startswith(static_path)
-            or (path.startswith("/groups/") and path.endswith("/live-state/"))
             or path in {
                 "/health/",
                 "/sw.js",
