@@ -59,25 +59,15 @@
                 </select>
             </form>
             {% if row.show_broadcast %}
-                <aside class="assignment-broadcast" aria-label="전체 알림 공지">
-                    <div class="broadcast-heading">
-                        <strong><span aria-hidden="true">📢</span> 전체 알림</strong>
-                        <time datetime="{{ row.broadcast.created_at|date:'c' }}">{{ row.broadcast.created_at|date:"n월 j일 H:i" }}</time>
-                    </div>
-                    <p class="broadcast-incomplete"><strong>{{ row.broadcast_message }}</strong></p>
-                    <small>구성원 {{ row.broadcast.delivered_user_count }}명에게 푸시 발송</small>
-                </aside>
-            {% endif %}
-            {% if group.show_member_progress and row.can_broadcast %}
-                <div class="broadcast-action">
-                    <div>
-                        <strong>마감까지 3시간도 남지 않았습니다.</strong>
-                        <span>미완료 {{ row.incomplete_members|length }}명 · 이 전체 알림은 한 번만 보낼 수 있습니다.</span>
-                    </div>
-                    <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('미완료 구성원을 공개하고 그룹 전체에 한 번만 알림을 보낼까요?');">
-                        {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 알림</button>
-                    </form>
-                </div>
+                {% for broadcast in row.visible_broadcasts %}
+                    <aside class="assignment-broadcast{% if broadcast.source == 'automatic' %} automatic{% endif %}" aria-label="{% if broadcast.source == 'automatic' %}마감 후 자동 공지{% else %}전체 알림 공지{% endif %}">
+                        <div class="broadcast-heading">
+                            <strong><span aria-hidden="true">📢</span> {% if broadcast.source == 'automatic' %}마감 후 자동 공지{% else %}전체 알림{% endif %}</strong>
+                            <time datetime="{{ broadcast.created_at|date:'c' }}">{{ broadcast.created_at|date:"n월 j일 H:i" }}</time>
+                        </div>
+                        <p class="broadcast-incomplete"><strong>{{ broadcast.display_message }}</strong></p>
+                    </aside>
+                {% endfor %}
             {% endif %}
             {% if group.show_member_progress %}
                 <details class="member-progress-panel">
@@ -111,6 +101,17 @@
                             </div>
                         {% endfor %}
                     </div>
+                    {% if row.can_broadcast %}
+                        <div class="broadcast-action" data-broadcast-due-at="{{ row.due_at_ms }}">
+                            <div>
+                                <strong>마감까지 3시간도 남지 않았습니다.</strong>
+                                <span>미완료 {{ row.incomplete_members|length }}명 · 상태를 확인한 뒤 전체 알림을 보낼 수 있습니다.</span>
+                            </div>
+                            <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('위 미완료 구성원을 공개하고 그룹 전체에 한 번만 알림을 보낼까요?');">
+                                {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 알림</button>
+                            </form>
+                        </div>
+                    {% endif %}
                 </details>
             {% endif %}
         </article>

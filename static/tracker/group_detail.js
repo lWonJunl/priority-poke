@@ -1,6 +1,9 @@
 (() => {
     const buttons = [...document.querySelectorAll("[data-poke-available-at]")];
-    if (!buttons.length) return;
+    const broadcastActions = [
+        ...document.querySelectorAll("[data-broadcast-due-at]"),
+    ];
+    if (!buttons.length && !broadcastActions.length) return;
 
     const updateCountdowns = () => {
         let hasActiveCooldown = false;
@@ -34,8 +37,27 @@
         return hasActiveCooldown;
     };
 
+    const updateBroadcastActions = () => {
+        let hasUpcomingDeadline = false;
+
+        broadcastActions.forEach((action) => {
+            if (!action.isConnected) return;
+            const dueAt = Number(action.dataset.broadcastDueAt);
+            if (Date.now() >= dueAt) {
+                action.remove();
+            } else {
+                hasUpcomingDeadline = true;
+            }
+        });
+
+        return hasUpcomingDeadline;
+    };
+
     updateCountdowns();
+    updateBroadcastActions();
     const timer = window.setInterval(() => {
-        if (!updateCountdowns()) window.clearInterval(timer);
+        const hasCooldown = updateCountdowns();
+        const hasBroadcastAction = updateBroadcastActions();
+        if (!hasCooldown && !hasBroadcastAction) window.clearInterval(timer);
     }, 1000);
 })();

@@ -1,6 +1,5 @@
 import json
 import logging
-import random
 from datetime import timedelta
 
 from django.conf import settings
@@ -39,66 +38,18 @@ from .models import (
     PushSubscription,
     create_verification_token,
 )
+from .messages import (
+    assignment_broadcast_incomplete_message,
+    assignment_broadcast_message,
+    assignment_broadcast_observer_message,
+    assignment_overdue_notice_message,
+    korean_object_particle,
+    peer_reminder_message,
+)
 from .services import calculate_risk, remaining_text
 
 
 logger = logging.getLogger(__name__)
-
-
-PEER_REMINDER_MESSAGE_TEMPLATES = (
-    "{sender} : 아직도 {assignment}{particle} 안했다니 충격적이다. 빨리 해라ㅋ",
-    "{sender} : {assignment}{particle} 아직도 안 했다고? 슬슬 시작해라ㅋㅋ",
-    "{sender} : 긴급 속보! {assignment}{particle} 아직 안 했다. 지금 당장 해라ㅋ",
-    "{sender} : 설마 {assignment}{particle} 잊은 건 아니지? 얼른 해라ㅋㅋ",
-    "{sender} : {assignment}{particle} 미루는 현장을 발견했다. 빨리 시작해라ㅋ",
-    "{sender} : 마감은 기다려주지 않는다. {assignment}{particle} 지금 해라!",
-)
-
-
-def korean_object_particle(value):
-    """과제명의 마지막 글자에 맞는 목적격 조사를 반환한다."""
-    text = str(value).rstrip()
-    if not text:
-        return "를"
-
-    last_character = text[-1]
-    if "가" <= last_character <= "힣":
-        has_final_consonant = (ord(last_character) - ord("가")) % 28 != 0
-        return "을" if has_final_consonant else "를"
-
-    return "을(를)"
-
-
-def peer_reminder_message(sender_username, assignment_title):
-    template = random.choice(PEER_REMINDER_MESSAGE_TEMPLATES)
-    return template.format(
-        sender=sender_username,
-        assignment=assignment_title,
-        particle=korean_object_particle(assignment_title),
-    )
-
-
-def assignment_broadcast_message(title, usernames):
-    names = ", ".join(usernames)
-    return (
-        f"{names}이 아직도 {title}{korean_object_particle(title)} "
-        "하지 않았답니다!!"
-    )
-
-
-def assignment_broadcast_observer_message(title, usernames):
-    names = ", ".join(usernames)
-    return (
-        f"{names}이 아직도 {title}{korean_object_particle(title)} "
-        "아직 안했다는 소식입니다!!!"
-    )
-
-
-def assignment_broadcast_incomplete_message(title):
-    return (
-        f"{title}{korean_object_particle(title)} 아직 안했다는 사실이 "
-        "다른 사람들에게 알려졌습니다. 빨리 하세요."
-    )
 
 
 def landing(request):
@@ -503,12 +454,24 @@ def group_detail(request, group_id):
         memberships__user=request.user,
     )
     assignments = list(
-        group.assignments.select_related("created_by", "broadcast__sender")
+        group.assignments.select_related("created_by").prefetch_related(
+            "broadcasts__sender"
+        )
     )
     membership = GroupMembership.objects.get(group=group, user=request.user)
     rows = assignment_rows(assignments, request.user)
     for row in rows:
-        row["broadcast"] = getattr(row["assignment"], "broadcast", None)
+        row["due_at_ms"] = int(row["assignment"].due_at.timestamp() * 1000)
+        row["broadcasts"] = list(row["assignment"].broadcasts.all())
+        row["manual_broadcast"] = next(
+            (
+                broadcast
+                for broadcast in row["broadcasts"]
+                if broadcast.source == AssignmentBroadcast.Source.MANUAL
+            ),
+            None,
+        )
+        row["visible_broadcasts"] = []
         row["show_broadcast"] = False
     if group.show_member_progress:
         now = timezone.now()
@@ -577,17 +540,21 @@ def group_detail(request, group_id):
                 item["membership"].user.username
                 for item in row["incomplete_members"]
             ]
-            row["show_broadcast"] = (
-                row["broadcast"] is not None and bool(row["incomplete_members"])
+            row["visible_broadcasts"] = (
+                row["broadcasts"] if row["incomplete_members"] else []
             )
-            row["broadcast_message"] = (
-                assignment_broadcast_message(
-                    row["assignment"].title,
-                    row["current_incomplete_usernames"],
-                )
-                if row["show_broadcast"]
-                else ""
-            )
+            row["show_broadcast"] = bool(row["visible_broadcasts"])
+            for broadcast in row["visible_broadcasts"]:
+                if broadcast.source == AssignmentBroadcast.Source.AUTOMATIC:
+                    broadcast.display_message = assignment_overdue_notice_message(
+                        row["assignment"].title,
+                        row["current_incomplete_usernames"],
+                    )
+                else:
+                    broadcast.display_message = assignment_broadcast_message(
+                        row["assignment"].title,
+                        row["current_incomplete_usernames"],
+                    )
             remaining = row["assignment"].due_at - now
             row["broadcast_window_open"] = (
                 timedelta(0) < remaining <= timedelta(hours=3)
@@ -595,7 +562,7 @@ def group_detail(request, group_id):
             row["can_broadcast"] = (
                 row["broadcast_window_open"]
                 and bool(row["incomplete_members"])
-                and row["broadcast"] is None
+                and row["manual_broadcast"] is None
             )
 
     return render(
@@ -754,12 +721,16 @@ def send_assignment_broadcast(request, assignment_id):
 
     with transaction.atomic():
         Assignment.objects.select_for_update().get(pk=assignment.pk)
-        if AssignmentBroadcast.objects.filter(assignment=assignment).exists():
+        if AssignmentBroadcast.objects.filter(
+            assignment=assignment,
+            source=AssignmentBroadcast.Source.MANUAL,
+        ).exists():
             messages.info(request, "이 할 일의 전체 알림은 이미 발송했습니다.")
             return redirect("group_detail", group_id=group.id)
         broadcast = AssignmentBroadcast.objects.create(
             assignment=assignment,
             sender=request.user,
+            source=AssignmentBroadcast.Source.MANUAL,
             incomplete_usernames=[
                 membership.user.username for membership in incomplete_members
             ],

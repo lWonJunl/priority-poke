@@ -183,20 +183,39 @@ class PeerReminder(models.Model):
 
 
 class AssignmentBroadcast(models.Model):
-    assignment = models.OneToOneField(
+    class Source(models.TextChoices):
+        MANUAL = "manual", "구성원 발송"
+        AUTOMATIC = "automatic", "마감 후 자동"
+
+    assignment = models.ForeignKey(
         Assignment,
         on_delete=models.CASCADE,
-        related_name="broadcast",
+        related_name="broadcasts",
     )
     sender = models.ForeignKey(
         settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
         related_name="assignment_broadcasts",
+        null=True,
+        blank=True,
+    )
+    source = models.CharField(
+        max_length=10,
+        choices=Source.choices,
+        default=Source.MANUAL,
     )
     incomplete_usernames = models.JSONField(default=list)
     recipient_count = models.PositiveSmallIntegerField(default=0)
     delivered_user_count = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["assignment", "source"],
+                name="unique_assignment_broadcast_source",
+            )
+        ]
 
 
 class EmailVerification(models.Model):

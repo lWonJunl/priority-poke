@@ -25,7 +25,11 @@ from .models import (
     PushSubscription,
 )
 from .services import calculate_risk
-from .notifications import current_notification_slot, send_assignment_notifications
+from .notifications import (
+    current_notification_slot,
+    send_assignment_notifications,
+    send_overdue_assignment_broadcasts,
+)
 
 
 class DeploymentCommandTests(TestCase):
@@ -183,6 +187,131 @@ class AssignmentNotificationTests(TestCase):
         self.assertEqual(
             AssignmentNotification.objects.filter(assignment=assignment).count(), 2
         )
+
+    @override_settings(
+        WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
+        WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
+        WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
+    )
+    @patch("tracker.notifications.webpush")
+    def test_due_assignment_creates_notice_and_push_once(self, mocked_webpush):
+        now = timezone.now()
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        assignment = Assignment.objects.create(
+            group=self.group,
+            title="마감 지난 보고서",
+            due_at=now - timedelta(seconds=1),
+            created_by=self.user,
+        )
+
+        first = send_overdue_assignment_broadcasts(now)
+        second = send_overdue_assignment_broadcasts(now + timedelta(minutes=5))
+
+        self.assertEqual(first["created"], 1)
+        self.assertEqual(first["sent_users"], 1)
+        self.assertEqual(second["created"], 0)
+        self.assertEqual(mocked_webpush.call_count, 1)
+        broadcast = AssignmentBroadcast.objects.get(
+            assignment=assignment,
+            source=AssignmentBroadcast.Source.AUTOMATIC,
+        )
+        self.assertIsNone(broadcast.sender)
+        self.assertEqual(broadcast.incomplete_usernames, [self.user.username])
+        payload = json.loads(mocked_webpush.call_args.kwargs["data"])
+        self.assertEqual(payload["title"], "우선콕 마감 후 전체 알림")
+        self.assertEqual(
+            payload["body"],
+            "notify-user이 마감 지난 보고서의 마감 기한을 넘겼다는 소식입니다!!!",
+        )
+
+    @override_settings(
+        WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
+        WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
+        WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
+    )
+    @patch("tracker.notifications.webpush")
+    def test_automatic_notice_is_separate_from_manual_notice(self, mocked_webpush):
+        now = timezone.now()
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        assignment = Assignment.objects.create(
+            group=self.group,
+            title="분리된 전체 알림",
+            due_at=now - timedelta(minutes=11),
+            created_by=self.user,
+        )
+        AssignmentBroadcast.objects.create(
+            assignment=assignment,
+            sender=self.user,
+            source=AssignmentBroadcast.Source.MANUAL,
+            incomplete_usernames=[self.user.username],
+            recipient_count=1,
+            delivered_user_count=1,
+        )
+
+        result = send_overdue_assignment_broadcasts(now)
+
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(
+            AssignmentBroadcast.objects.filter(assignment=assignment).count(), 2
+        )
+        self.assertTrue(
+            AssignmentBroadcast.objects.filter(
+                assignment=assignment,
+                source=AssignmentBroadcast.Source.AUTOMATIC,
+            ).exists()
+        )
+        mocked_webpush.assert_called_once()
+
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertContains(page, "전체 알림 공지")
+        self.assertContains(page, "마감 후 자동 공지")
+        self.assertContains(
+            page,
+            "notify-user이 분리된 전체 알림 마감 기한을 넘겼답니다 !!!",
+        )
+
+    @override_settings(
+        WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
+        WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
+        WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
+    )
+    @patch("tracker.notifications.webpush")
+    def test_automatic_notice_waits_until_due_and_skips_completed(
+        self, mocked_webpush
+    ):
+        now = timezone.now()
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        waiting = Assignment.objects.create(
+            group=self.group,
+            title="아직 마감 전",
+            due_at=now + timedelta(minutes=1),
+            created_by=self.user,
+        )
+        completed = Assignment.objects.create(
+            group=self.group,
+            title="완료한 마감 과제",
+            due_at=now - timedelta(minutes=1),
+            created_by=self.user,
+        )
+        AssignmentProgress.objects.create(
+            assignment=completed,
+            user=self.user,
+            status=AssignmentProgress.Status.DONE,
+        )
+
+        result = send_overdue_assignment_broadcasts(now)
+
+        self.assertEqual(result["created"], 0)
+        self.assertFalse(
+            AssignmentBroadcast.objects.filter(
+                assignment__in=[waiting, completed]
+            ).exists()
+        )
+        mocked_webpush.assert_not_called()
 
 
 class CollaborationTests(TestCase):
@@ -727,7 +856,7 @@ class CollaborationTests(TestCase):
             "빨리 해라ㅋ"
         )
         with patch(
-            "tracker.views.random.choice", return_value=reminder_template
+            "tracker.messages.random.choice", return_value=reminder_template
         ) as mocked_choice:
             response = self.client.post(
                 reverse(
@@ -815,7 +944,16 @@ class CollaborationTests(TestCase):
         urgent_page = self.client.get(reverse("group_detail", args=[self.group.id]))
 
         self.assertContains(urgent_page, 'class="broadcast-button"')
+        self.assertContains(urgent_page, "data-broadcast-due-at=")
         self.assertContains(urgent_page, "미완료 2명")
+        html = urgent_page.content.decode()
+        self.assertLess(html.index("member-progress-panel"), html.index("broadcast-button"))
+        self.assertLess(html.index("broadcast-button"), html.index("</details>"))
+
+        self.assignment.due_at = timezone.now() - timedelta(seconds=1)
+        self.assignment.save(update_fields=["due_at"])
+        overdue_page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertNotContains(overdue_page, 'class="broadcast-button"')
 
     @override_settings(
         WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
