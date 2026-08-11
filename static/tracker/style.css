@@ -575,12 +575,36 @@ select:focus, input:focus, textarea:focus { border-color: var(--green); box-shad
 .course-collection[data-view="list"] .course-details span { min-width: 90px; }
 .course-collection[data-view="list"] .card-link { text-align: right; white-space: nowrap; }
 .course-collection[data-view="list"] .empty { border: 1px solid var(--border); border-radius: var(--radius); }
-.manage-page-head { margin-bottom: 18px; }
-.management-section { max-width: 820px; }
+.manage-page-head { margin-bottom: 8px; }
+.manage-head-actions { flex-wrap: nowrap; }
+.management-content { max-width: 900px; }
+.management-section { max-width: none; }
 .member-identity { align-items: center; display: flex; gap: 10px; }
 .member-avatar { align-items: center; background: var(--green-soft) !important; border: 0 !important; border-radius: 50% !important; color: var(--green) !important; display: flex; flex: 0 0 34px; font-size: .76rem !important; font-weight: 850; height: 34px; justify-content: center; padding: 0 !important; }
 .member-identity strong { display: block; font-size: .84rem; }
 .member-identity small { color: var(--muted); display: block; font-size: .7rem; }
+
+/* Group management keeps routine actions and destructive actions visually distinct. */
+.management-content .section-title { margin-top: 26px; }
+.management-content .member-row { min-height: 66px; padding: 13px 16px; }
+.management-content .member-controls { justify-content: flex-end; }
+.management-content .member-controls button {
+    border: 1px solid #cddbd3;
+    border-radius: 8px;
+    min-height: 34px;
+    padding: 6px 11px;
+}
+.management-content .member-controls button:hover { border-color: #aac7b7; }
+.management-content .member-controls button.remove { border-color: #efcfcc; }
+.management-content .member-controls button.remove:hover { border-color: #e8b5b0; }
+.management-content .danger-zone { align-items: flex-start; gap: 28px; margin-top: 36px; padding: 22px; }
+.danger-zone-copy { max-width: 390px; padding-top: 2px; }
+.danger-zone-copy strong { display: block; font-size: .95rem; }
+.danger-zone-copy p { line-height: 1.55; }
+.management-content .delete-group-form { flex: 1; margin-left: auto; max-width: 430px; min-width: 340px; }
+.management-content .delete-group-form label { line-height: 1.45; }
+.management-content .delete-group-form label b { color: #a92f27; }
+.management-content .delete-group-form input { min-width: 0; }
 
 @media (max-width: 760px) {
     .course-collection[data-view="list"] .group-card { align-items: start; grid-template-columns: 1fr auto; gap: 7px 12px; }
@@ -588,6 +612,23 @@ select:focus, input:focus, textarea:focus { border-color: var(--green); box-shad
     .course-collection[data-view="list"] .course-name-block,
     .course-collection[data-view="list"] .course-details { grid-column: 1; }
     .course-collection[data-view="list"] .card-link { grid-column: 2; grid-row: 1 / 4; }
+}
+
+@media (max-width: 700px) {
+    .manage-head-actions { flex-wrap: wrap; }
+    .manage-head-actions .button { flex: 1; white-space: nowrap; }
+    .management-content .danger-zone { align-items: stretch; flex-direction: column; gap: 16px; }
+    .management-content .delete-group-form { margin-left: 0; max-width: none; min-width: 0; width: 100%; }
+}
+
+@media (max-width: 560px) {
+    .management-content .section-title { align-items: flex-start; }
+    .management-content .section-title p { display: block; font-size: .78rem; margin-top: 5px; }
+    .management-content .member-row { gap: 12px; padding: 14px; }
+    .management-content .member-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .management-content .member-controls button { width: 100%; }
+    .management-content .delete-group-form > div { flex-direction: column; }
+    .management-content .danger-solid { width: 100%; }
 }
 
 @media (max-width: 560px) {
