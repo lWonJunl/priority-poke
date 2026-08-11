@@ -29,6 +29,7 @@ from .forms import (
 )
 from .models import (
     Assignment,
+    AssignmentBroadcast,
     AssignmentProgress,
     ClassGroup,
     GroupMembership,
@@ -458,10 +459,17 @@ def group_detail(request, group_id):
         id=group_id,
         memberships__user=request.user,
     )
-    assignments = list(group.assignments.select_related("created_by"))
+    assignments = list(
+        group.assignments.select_related("created_by", "broadcast__sender")
+    )
     membership = GroupMembership.objects.get(group=group, user=request.user)
     rows = assignment_rows(assignments, request.user)
+    for row in rows:
+        row["broadcast"] = getattr(row["assignment"], "broadcast", None)
+        row["show_broadcast"] = False
     if group.show_member_progress:
+        now = timezone.now()
+        reminder_cooldown = timedelta(minutes=30)
         memberships = list(group.memberships.all())
         progress_by_pair = {
             (progress.assignment_id, progress.user_id): progress.status
@@ -470,16 +478,30 @@ def group_detail(request, group_id):
                 user_id__in=[item.user_id for item in memberships],
             )
         }
-        recent_reminders = set(
-            PeerReminder.objects.filter(
-                assignment__in=assignments,
-                sender=request.user,
-                sent_at__gte=timezone.now() - timedelta(minutes=30),
-            ).values_list("assignment_id", "recipient_id")
-        )
+        recent_reminders = {}
+        for reminder in PeerReminder.objects.filter(
+            assignment__in=assignments,
+            sender=request.user,
+            sent_at__gte=now - reminder_cooldown,
+        ).order_by("-sent_at"):
+            recent_reminders.setdefault(
+                (reminder.assignment_id, reminder.recipient_id), reminder
+            )
         for row in rows:
             row["member_progress"] = []
             for member in memberships:
+                reminder = recent_reminders.get(
+                    (row["assignment"].id, member.user_id)
+                )
+                reminder_available_at = (
+                    reminder.sent_at + reminder_cooldown if reminder else None
+                )
+                reminder_seconds = max(
+                    0,
+                    int((reminder_available_at - now).total_seconds())
+                    if reminder_available_at
+                    else 0,
+                )
                 status = progress_by_pair.get(
                     (row["assignment"].id, member.user_id),
                     AssignmentProgress.Status.TODO,
@@ -492,16 +514,38 @@ def group_detail(request, group_id):
                         "can_remind": (
                             member.user_id != request.user.id
                             and status != AssignmentProgress.Status.DONE
-                            and (row["assignment"].id, member.user_id)
-                            not in recent_reminders
+                            and reminder is None
                         ),
-                        "recently_reminded": (
-                            row["assignment"].id,
-                            member.user_id,
-                        )
-                        in recent_reminders,
+                        "recently_reminded": reminder is not None,
+                        "reminder_available_at_ms": (
+                            int(reminder_available_at.timestamp() * 1000)
+                            if reminder_available_at
+                            else None
+                        ),
+                        "reminder_minutes": max(1, (reminder_seconds + 59) // 60),
                     }
                 )
+            row["incomplete_members"] = [
+                item
+                for item in row["member_progress"]
+                if item["status"] != AssignmentProgress.Status.DONE
+            ]
+            row["current_incomplete_usernames"] = [
+                item["membership"].user.username
+                for item in row["incomplete_members"]
+            ]
+            row["show_broadcast"] = (
+                row["broadcast"] is not None and bool(row["incomplete_members"])
+            )
+            remaining = row["assignment"].due_at - now
+            row["broadcast_window_open"] = (
+                timedelta(0) < remaining <= timedelta(hours=3)
+            )
+            row["can_broadcast"] = (
+                row["broadcast_window_open"]
+                and bool(row["incomplete_members"])
+                and row["broadcast"] is None
+            )
 
     return render(
         request,
@@ -611,6 +655,120 @@ def send_peer_reminder(request, assignment_id, recipient_id):
         delivered_count=delivered_count,
     )
     messages.success(request, "찌르기 알림을 보냈습니다.")
+    return redirect("group_detail", group_id=group.id)
+
+
+@login_required
+@require_POST
+def send_assignment_broadcast(request, assignment_id):
+    assignment = get_object_or_404(
+        Assignment.objects.select_related("group"),
+        id=assignment_id,
+        group__memberships__user=request.user,
+    )
+    group = assignment.group
+    if not group.show_member_progress:
+        raise PermissionDenied("구성원 진행 상태 공개를 켠 그룹에서만 사용할 수 있습니다.")
+
+    remaining = assignment.due_at - timezone.now()
+    if not timedelta(0) < remaining <= timedelta(hours=3):
+        messages.error(request, "전체 알림은 마감 3시간 전부터 한 번만 보낼 수 있습니다.")
+        return redirect("group_detail", group_id=group.id)
+
+    memberships = list(
+        GroupMembership.objects.filter(group=group, user__is_active=True)
+        .select_related("user")
+        .prefetch_related("user__push_subscriptions")
+    )
+    statuses = {
+        row["user_id"]: row["status"]
+        for row in AssignmentProgress.objects.filter(
+            assignment=assignment,
+            user_id__in=[membership.user_id for membership in memberships],
+        ).values("user_id", "status")
+    }
+    incomplete_members = [
+        membership
+        for membership in memberships
+        if statuses.get(membership.user_id, AssignmentProgress.Status.TODO)
+        != AssignmentProgress.Status.DONE
+    ]
+    if not incomplete_members:
+        messages.info(request, "모든 구성원이 완료해 전체 알림을 보낼 필요가 없습니다.")
+        return redirect("group_detail", group_id=group.id)
+
+    if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
+        messages.error(request, "서버에 푸시 알림 키가 설정되지 않았습니다.")
+        return redirect("group_detail", group_id=group.id)
+
+    with transaction.atomic():
+        Assignment.objects.select_for_update().get(pk=assignment.pk)
+        if AssignmentBroadcast.objects.filter(assignment=assignment).exists():
+            messages.info(request, "이 할 일의 전체 알림은 이미 발송했습니다.")
+            return redirect("group_detail", group_id=group.id)
+        broadcast = AssignmentBroadcast.objects.create(
+            assignment=assignment,
+            sender=request.user,
+            incomplete_usernames=[
+                membership.user.username for membership in incomplete_members
+            ],
+            recipient_count=len(memberships),
+        )
+
+    names = broadcast.incomplete_usernames
+    visible_names = ", ".join(names[:5])
+    if len(names) > 5:
+        visible_names += f" 외 {len(names) - 5}명"
+    payload = json.dumps(
+        {
+            "title": "우선콕 전체 알림",
+            "body": (
+                f"{request.user.username}님이 ‘{assignment.title}’ 미완료 알림을 "
+                f"보냈습니다. 미완료: {visible_names}"
+            ),
+            "url": reverse("group_detail", args=[group.id]),
+            "tag": f"assignment-broadcast-{assignment.id}",
+        },
+        ensure_ascii=False,
+    )
+    delivered_user_count = 0
+    for membership in memberships:
+        delivered_to_user = False
+        for subscription in membership.user.push_subscriptions.all():
+            try:
+                webpush(
+                    subscription_info=subscription.as_webpush_info(),
+                    data=payload,
+                    vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
+                    vapid_claims={"sub": settings.WEBPUSH_VAPID_SUBJECT},
+                )
+                delivered_to_user = True
+            except WebPushException as exc:
+                if exc.response is not None and exc.response.status_code in {404, 410}:
+                    subscription.delete()
+                else:
+                    logger.warning(
+                        "Assignment broadcast push failed for user %s with status %s",
+                        membership.user_id,
+                        exc.response.status_code if exc.response is not None else "unknown",
+                    )
+        if delivered_to_user:
+            delivered_user_count += 1
+
+    if delivered_user_count == 0:
+        broadcast.delete()
+        messages.error(
+            request,
+            "알림을 받을 수 있는 구성원이 없어 전체 알림을 등록하지 않았습니다.",
+        )
+        return redirect("group_detail", group_id=group.id)
+
+    broadcast.delivered_user_count = delivered_user_count
+    broadcast.save(update_fields=["delivered_user_count"])
+    messages.success(
+        request,
+        f"전체 공지를 등록하고 구성원 {delivered_user_count}명에게 알림을 보냈습니다.",
+    )
     return redirect("group_detail", group_id=group.id)
 
 

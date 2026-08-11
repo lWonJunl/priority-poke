@@ -82,4 +82,9 @@ urlpatterns = [
         views.send_peer_reminder,
         name="send_peer_reminder",
     ),
+    path(
+        "assignments/<int:assignment_id>/broadcast/",
+        views.send_assignment_broadcast,
+        name="send_assignment_broadcast",
+    ),
 ]

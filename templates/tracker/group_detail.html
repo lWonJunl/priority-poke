@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ group.name }} · 우선콕{% endblock %}
 
@@ -57,6 +58,28 @@
                     {% endfor %}
                 </select>
             </form>
+            {% if row.show_broadcast %}
+                <aside class="assignment-broadcast" aria-label="전체 알림 공지">
+                    <div class="broadcast-heading">
+                        <strong><span aria-hidden="true">📢</span> 전체 알림</strong>
+                        <time datetime="{{ row.broadcast.created_at|date:'c' }}">{{ row.broadcast.created_at|date:"n월 j일 H:i" }}</time>
+                    </div>
+                    <p><strong>{{ row.broadcast.sender.username }}</strong>님이 미완료 구성원을 확인해 달라고 알렸습니다.</p>
+                    <p class="broadcast-incomplete"><strong>현재 미완료:</strong> {{ row.current_incomplete_usernames|join:", " }}</p>
+                    <small>구성원 {{ row.broadcast.delivered_user_count }}명에게 푸시 발송</small>
+                </aside>
+            {% endif %}
+            {% if group.show_member_progress and row.can_broadcast %}
+                <div class="broadcast-action">
+                    <div>
+                        <strong>마감까지 3시간도 남지 않았습니다.</strong>
+                        <span>미완료 {{ row.incomplete_members|length }}명 · 이 전체 알림은 한 번만 보낼 수 있습니다.</span>
+                    </div>
+                    <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('미완료 구성원을 공개하고 그룹 전체에 한 번만 알림을 보낼까요?');">
+                        {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 알림</button>
+                    </form>
+                </div>
+            {% endif %}
             {% if group.show_member_progress %}
                 <details class="member-progress-panel">
                     <summary>구성원 현황</summary>
@@ -73,7 +96,17 @@
                                             {% csrf_token %}<button class="poke-button" type="submit" aria-label="{{ item.membership.user.username }}님 찌르기"><span aria-hidden="true">👉</span> 찌르기</button>
                                         </form>
                                     {% elif item.recently_reminded %}
-                                        <span class="reminded-label">찌르기 완료</span>
+                                        <form method="post" action="{% url 'send_peer_reminder' row.assignment.id item.membership.user.id %}" onsubmit="return confirm('이 구성원을 다시 찌를까요?');">
+                                            {% csrf_token %}
+                                            <button
+                                                class="poke-button poke-cooldown"
+                                                type="submit"
+                                                disabled
+                                                data-poke-available-at="{{ item.reminder_available_at_ms }}"
+                                                data-ready-label="{{ item.membership.user.username }}님 찌르기"
+                                                aria-label="{{ item.membership.user.username }}님은 {{ item.reminder_minutes }}분 후 다시 찌를 수 있습니다"
+                                            ><span aria-hidden="true">👉</span> <span class="poke-countdown">{{ item.reminder_minutes }}분 후 가능</span></button>
+                                        </form>
                                     {% endif %}
                                 {% endif %}
                             </div>
@@ -103,3 +136,5 @@
     </form>
 </section>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'tracker/group_detail.js' %}?v=1" defer></script>{% endblock %}
