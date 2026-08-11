@@ -639,9 +639,13 @@ class CollaborationTests(TestCase):
         )
         self.assertIsNone(history[2].assignment)
 
-        page = self.client.get(reverse("group_detail", args=[self.group.id]))
-        self.assertContains(page, "최근 과제 변경 기록")
-        self.assertContains(page, "수정된 변경 기록 과제")
+        group_page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertNotContains(group_page, "최근 과제 변경 기록")
+        self.assertNotContains(group_page, "수정된 변경 기록 과제")
+
+        manage_page = self.client.get(reverse("group_manage", args=[self.group.id]))
+        self.assertContains(manage_page, "최근 과제 변경 기록")
+        self.assertContains(manage_page, "수정된 변경 기록 과제")
 
     def test_empty_group_page_offers_first_assignment_action(self):
         self.assignment.delete()

@@ -701,9 +701,6 @@ def group_detail(request, group_id):
             "assignment_rows": rows,
             "status_choices": AssignmentProgress.Status.choices,
             "is_owner": membership.role == GroupMembership.Role.OWNER,
-            "assignment_history": group.assignment_history.select_related(
-                "actor"
-            )[:20],
         },
     )
 
@@ -1068,7 +1065,12 @@ def group_manage(request, group_id):
         ClassGroup.objects.prefetch_related("memberships__user"), id=group_id
     )
     require_group_owner(group, request.user)
-    return render(request, "tracker/group_manage.html", {"group": group})
+    assignment_history = group.assignment_history.select_related("actor")[:20]
+    return render(
+        request,
+        "tracker/group_manage.html",
+        {"group": group, "assignment_history": assignment_history},
+    )
 
 
 @login_required

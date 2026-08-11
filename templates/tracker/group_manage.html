@@ -44,6 +44,36 @@
         </div>
     </section>
 
+    {% if assignment_history %}
+    <section class="assignment-history-section" aria-labelledby="assignment-history-title">
+        <div class="section-title">
+            <div>
+                <h2 id="assignment-history-title">최근 과제 변경 기록</h2>
+                <p>누가 과제를 등록·수정·삭제했는지 최근 20건까지 표시합니다.</p>
+            </div>
+            <span>{{ assignment_history|length }}건</span>
+        </div>
+        <ol class="assignment-history-list card">
+            {% for entry in assignment_history %}
+                <li>
+                    <span class="history-action action-{{ entry.action }}">{{ entry.get_action_display }}</span>
+                    <div class="history-content">
+                        <p><strong>{{ entry.assignment_title }}</strong> · {% if entry.actor %}{{ entry.actor.username }}{% else %}탈퇴한 사용자{% endif %}</p>
+                        {% if entry.changes %}
+                            <ul>
+                                {% for field, change in entry.changes.items %}
+                                    <li><b>{{ change.label }}</b><span>{{ change.before|truncatechars:120 }}</span><i aria-hidden="true">→</i><span>{{ change.after|truncatechars:120 }}</span></li>
+                                {% endfor %}
+                            </ul>
+                        {% endif %}
+                        <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"Y년 n월 j일 H:i" }}</time>
+                    </div>
+                </li>
+            {% endfor %}
+        </ol>
+    </section>
+    {% endif %}
+
     <section class="danger-zone" aria-labelledby="delete-group-title">
         <div class="danger-zone-copy">
             <strong id="delete-group-title">그룹 삭제</strong>
