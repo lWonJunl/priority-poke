@@ -1003,10 +1003,26 @@ def edit_assignment(request, assignment_id):
         and assignment.created_by_id != request.user.id
     ):
         raise PermissionDenied("과제 등록자 또는 그룹 관리자만 수정할 수 있습니다.")
+    original_due_at = assignment.due_at
     form = AssignmentForm(request.POST or None, instance=assignment)
     if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, "과제 정보를 수정했습니다.")
+        submitted_due_at = form.cleaned_data["due_at"]
+        due_at_changed = original_due_at.replace(
+            second=0, microsecond=0
+        ) != submitted_due_at.replace(second=0, microsecond=0)
+        with transaction.atomic():
+            Assignment.objects.select_for_update().get(pk=assignment.pk)
+            form.save()
+            if due_at_changed:
+                assignment.broadcasts.all().delete()
+                assignment.notification_records.all().delete()
+        if due_at_changed:
+            messages.success(
+                request,
+                "마감 시간을 수정하고 기존 전체 공지와 알림 기록을 초기화했습니다.",
+            )
+        else:
+            messages.success(request, "과제 정보를 수정했습니다.")
         return redirect("group_detail", group_id=assignment.group_id)
     return render(
         request,
