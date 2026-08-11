@@ -9,6 +9,7 @@ from .notifications import (
     send_assignment_notifications,
     send_overdue_assignment_broadcasts,
 )
+from .verification import cleanup_expired_email_verifications
 
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,15 @@ def _notification_loop():
     while True:
         started_at = time.monotonic()
         close_old_connections()
+        try:
+            deleted_tokens = cleanup_expired_email_verifications()
+            if deleted_tokens:
+                logger.info(
+                    "Expired email verification cleanup completed: %s",
+                    deleted_tokens,
+                )
+        except Exception:
+            logger.exception("Expired email verification cleanup failed")
         try:
             broadcast_summary = send_overdue_assignment_broadcasts()
             logger.info(

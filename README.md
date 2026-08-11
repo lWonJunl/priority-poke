@@ -31,6 +31,7 @@
 ### 회원과 계정
 
 - 이메일을 입력하는 회원가입과 24시간 유효한 이메일 인증
+- 인증 완료 즉시 토큰 삭제, 만료 토큰은 계정을 유지한 채 스케줄러에서 자동 정리
 - 이메일 기반 로그인 및 로그아웃
 - 로그인 5회 실패 시 이메일·IP 조합을 30초 동안 잠금
 - 비밀번호 변경과 이메일 기반 비밀번호 재설정
@@ -212,6 +213,12 @@ python manage.py test --settings=priority_poke.test_settings
 
 ```bash
 python manage.py send_assignment_notifications
+```
+
+만료된 이메일 인증 토큰만 직접 정리하려면 다음 명령을 사용합니다. 미인증 계정은 유지되므로 인증 메일 재전송을 요청할 수 있습니다.
+
+```bash
+python manage.py cleanup_expired_verifications
 ```
 
 ## Render + Neon 배포 준비

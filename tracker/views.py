@@ -145,20 +145,25 @@ def resend_verification(request):
 
 
 def verify_email(request, token):
-    verification = get_object_or_404(
-        EmailVerification.objects.select_related("user"), token=token
-    )
+    verification = EmailVerification.objects.select_related("user").filter(
+        token=token
+    ).first()
+    if verification is None:
+        messages.error(
+            request,
+            "유효하지 않거나 만료된 인증 링크입니다. 인증 메일을 다시 요청해 주세요.",
+        )
+        return redirect("resend_verification")
     expires_at = verification.created_at + timedelta(
         seconds=settings.EMAIL_VERIFICATION_MAX_AGE_SECONDS
     )
     if timezone.now() > expires_at:
-        user = verification.user
-        with transaction.atomic():
-            verification.delete()
-            if not user.is_active:
-                user.delete()
-        messages.error(request, "인증 링크가 만료되었습니다. 다시 회원가입해 주세요.")
-        return redirect("signup")
+        verification.delete()
+        messages.error(
+            request,
+            "인증 링크가 만료되었습니다. 인증 메일을 다시 요청해 주세요.",
+        )
+        return redirect("resend_verification")
 
     with transaction.atomic():
         user = verification.user
