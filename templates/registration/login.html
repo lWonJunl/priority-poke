@@ -40,6 +40,7 @@
             {% endfor %}
             <button class="button primary auth-submit" type="submit">로그인</button>
             <a class="forgot-password" href="{% url 'password_reset' %}">비밀번호를 잊으셨나요?</a>
+            <a class="forgot-password" href="{% url 'resend_verification' %}">인증 메일을 받지 못했나요?</a>
         </form>
 
         <div class="auth-switch">

@@ -11,6 +11,11 @@ urlpatterns = [
         views.verify_email,
         name="verify_email",
     ),
+    path(
+        "accounts/verification/resend/",
+        views.resend_verification,
+        name="resend_verification",
+    ),
     path("", views.landing, name="landing"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("courses/", views.courses, name="courses"),

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}인증 메일 요청 완료 · 우선콕{% endblock %}
+
+{% block content %}
+<section class="auth-result card">
+    <span class="result-icon">✉</span>
+    <p class="eyebrow">EMAIL SENT</p>
+    <h1>메일을 확인해 주세요.</h1>
+    <p>인증이 필요한 계정이라면 새 인증 링크를 발송했습니다. 스팸함도 확인해 주세요.</p>
+    <a class="button secondary" href="{% url 'login' %}">로그인으로 돌아가기</a>
+</section>
+{% endblock %}

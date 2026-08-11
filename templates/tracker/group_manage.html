@@ -32,7 +32,7 @@
                     {% if membership.role == 'member' %}
                         <button name="action" value="make_owner" type="submit">관리자 지정</button>
                     {% else %}
-                        <button name="action" value="make_member" type="submit">권한 해제</button>
+                        <button name="action" value="make_member" type="submit"{% if membership.user == user %} onclick="return confirm('내 관리자 권한을 해제할까요?');"{% endif %}>권한 해제</button>
                     {% endif %}
                     {% if membership.user != user %}
                         <button class="remove" name="action" value="remove" type="submit" onclick="return confirm('이 구성원을 내보낼까요?');">내보내기</button>

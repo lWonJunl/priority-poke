@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}인증 메일 재전송 · 우선콕{% endblock %}
+
+{% block content %}
+<section class="settings-form card">
+    <p class="eyebrow">EMAIL VERIFICATION</p>
+    <h1>인증 메일 다시 받기</h1>
+    <p class="muted">가입할 때 입력한 이메일 주소를 입력하세요.</p>
+    <form method="post" class="auth-form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="form-error-box">{% for error in form.non_field_errors %}{{ error }}{% endfor %}</div>{% endif %}
+        {% for field in form %}
+            <div class="field-group{% if field.errors %} has-error{% endif %}">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+            </div>
+        {% endfor %}
+        <button class="button primary auth-submit" type="submit">인증 메일 보내기</button>
+    </form>
+</section>
+{% endblock %}

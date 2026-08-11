@@ -11,6 +11,7 @@ class RefreshRateLimitMiddleware:
         "/accounts/login/",
         "/accounts/signup/",
         "/accounts/password/reset/",
+        "/accounts/verification/resend/",
         "/groups/join/",
     }
 
@@ -69,7 +70,11 @@ class RefreshRateLimitMiddleware:
     @staticmethod
     def is_excluded(path):
         static_path = f"/{settings.STATIC_URL.lstrip('/')}"
-        return path.startswith(static_path) or path in {"/sw.js", "/favicon.ico"}
+        return path.startswith(static_path) or path in {
+            "/health/",
+            "/sw.js",
+            "/favicon.ico",
+        }
 
     @staticmethod
     def blocked_response(request, retry_after):

@@ -78,6 +78,16 @@ class AccountDeleteForm(forms.Form):
     )
 
 
+class ResendVerificationForm(forms.Form):
+    email = forms.EmailField(
+        label="이메일",
+        widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+    )
+
+    def clean_email(self):
+        return self.cleaned_data["email"].strip().lower()
+
+
 class SignupForm(UserCreationForm):
     email = forms.EmailField(label="이메일", required=True)
 
@@ -139,7 +149,7 @@ class AssignmentForm(forms.ModelForm):
 
     def clean_due_at(self):
         due_at = self.cleaned_data["due_at"]
-        if due_at <= timezone.now():
+        if self.instance.pk is None and due_at <= timezone.now():
             raise forms.ValidationError("현재보다 이후의 마감 시간을 입력하세요.")
         return due_at
 

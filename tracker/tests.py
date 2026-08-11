@@ -216,6 +216,18 @@ class CollaborationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
+    @override_settings(
+        REFRESH_RATE_LIMIT_REQUESTS=1,
+        REFRESH_RATE_LIMIT_WINDOW_SECONDS=60,
+        REFRESH_RATE_LIMIT_BLOCK_SECONDS=60,
+    )
+    def test_health_check_is_excluded_from_refresh_rate_limit(self):
+        cache.clear()
+
+        responses = [self.client.get(reverse("health_check")) for _ in range(3)]
+
+        self.assertEqual([response.status_code for response in responses], [200, 200, 200])
+
     def test_friend_can_join_with_invite_code(self):
         self.client.force_login(self.friend)
         response = self.client.post(
@@ -322,6 +334,84 @@ class CollaborationTests(TestCase):
         self.assertRedirects(verify_response, reverse("login"))
         user.refresh_from_db()
         self.assertTrue(user.is_active)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_inactive_user_can_request_a_new_verification_email(self):
+        user = User.objects.create_user(
+            "resend-user", email="resend@example.com", password="strong-pass-8472"
+        )
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        verification = EmailVerification.objects.create(user=user)
+        old_token = verification.token
+
+        response = self.client.post(
+            reverse("resend_verification"), {"email": "RESEND@example.com"}
+        )
+
+        self.assertContains(response, "인증이 필요한 계정이라면")
+        self.assertEqual(len(mail.outbox), 1)
+        verification.refresh_from_db()
+        self.assertNotEqual(verification.token, old_token)
+        self.assertIn(verification.token, mail.outbox[0].body)
+        self.assertFalse(EmailVerification.objects.filter(token=old_token).exists())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_response_does_not_reveal_account_state(self):
+        active_response = self.client.post(
+            reverse("resend_verification"), {"email": self.owner.email}
+        )
+        missing_response = self.client.post(
+            reverse("resend_verification"), {"email": "missing@example.com"}
+        )
+
+        self.assertContains(active_response, "인증이 필요한 계정이라면")
+        self.assertContains(missing_response, "인증이 필요한 계정이라면")
+        self.assertEqual(len(mail.outbox), 0)
+
+    @patch("tracker.views.send_mail", side_effect=RuntimeError("SMTP unavailable"))
+    def test_signup_email_failure_does_not_leave_an_inactive_account(
+        self, mocked_send_mail
+    ):
+        response = self.client.post(
+            reverse("signup"),
+            {
+                "username": "failed-signup",
+                "email": "failed-signup@example.com",
+                "password1": "strong-test-pass-8472",
+                "password2": "strong-test-pass-8472",
+            },
+        )
+
+        self.assertIn(
+            "인증 메일을 보내지 못했습니다",
+            response.context["form"].non_field_errors()[0],
+        )
+        self.assertFalse(User.objects.filter(username="failed-signup").exists())
+        mocked_send_mail.assert_called_once()
+
+    @patch("tracker.views.send_mail", side_effect=RuntimeError("SMTP unavailable"))
+    def test_resend_failure_keeps_the_previous_verification_token(
+        self, mocked_send_mail
+    ):
+        user = User.objects.create_user(
+            "resend-failure",
+            email="resend-failure@example.com",
+            password="strong-pass-8472",
+        )
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        verification = EmailVerification.objects.create(user=user)
+        old_token = verification.token
+
+        response = self.client.post(
+            reverse("resend_verification"), {"email": user.email}
+        )
+
+        self.assertContains(response, "인증 메일을 보내지 못했습니다")
+        verification.refresh_from_db()
+        self.assertEqual(verification.token, old_token)
+        mocked_send_mail.assert_called_once()
 
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
@@ -753,6 +843,39 @@ class CollaborationTests(TestCase):
         )
         self.assertFalse(GroupMembership.objects.filter(id=membership.id).exists())
 
+    def test_removed_member_can_rejoin_without_losing_personal_progress(self):
+        membership = GroupMembership.objects.create(
+            group=self.group, user=self.friend
+        )
+        progress = AssignmentProgress.objects.create(
+            assignment=self.assignment,
+            user=self.friend,
+            status=AssignmentProgress.Status.DOING,
+        )
+        self.client.force_login(self.owner)
+
+        remove_response = self.client.post(
+            reverse("manage_member", args=[membership.id]),
+            {"action": "remove"},
+        )
+
+        self.assertRedirects(
+            remove_response, reverse("group_manage", args=[self.group.id])
+        )
+        self.assertFalse(GroupMembership.objects.filter(id=membership.id).exists())
+        self.assertTrue(AssignmentProgress.objects.filter(id=progress.id).exists())
+
+        self.client.force_login(self.friend)
+        rejoin_response = self.client.post(
+            reverse("join_group"), {"invite_code": self.group.invite_code}
+        )
+
+        self.assertRedirects(
+            rejoin_response, reverse("group_detail", args=[self.group.id])
+        )
+        progress.refresh_from_db()
+        self.assertEqual(progress.status, AssignmentProgress.Status.DOING)
+
     def test_owner_can_edit_and_delete_assignment(self):
         self.client.force_login(self.owner)
         edit_response = self.client.post(
@@ -778,6 +901,46 @@ class CollaborationTests(TestCase):
             delete_response, reverse("group_detail", args=[self.group.id])
         )
         self.assertFalse(Assignment.objects.filter(id=self.assignment.id).exists())
+
+    def test_owner_can_edit_an_assignment_after_its_due_date(self):
+        self.assignment.due_at = timezone.now() - timedelta(days=1)
+        self.assignment.save(update_fields=["due_at"])
+        corrected_due_at = timezone.now() - timedelta(hours=12)
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("edit_assignment", args=[self.assignment.id]),
+            {
+                "title": "지난 할 일 수정",
+                "description": "마감 후 내용을 바로잡음",
+                "due_at": corrected_due_at.strftime("%Y-%m-%dT%H:%M"),
+            },
+        )
+
+        self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
+        self.assignment.refresh_from_db()
+        self.assertEqual(self.assignment.title, "지난 할 일 수정")
+
+    def test_new_assignment_still_requires_a_future_due_date(self):
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("create_assignment", args=[self.group.id]),
+            {
+                "title": "이미 지난 할 일",
+                "description": "",
+                "due_at": (timezone.now() - timedelta(hours=1)).strftime(
+                    "%Y-%m-%dT%H:%M"
+                ),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFormError(
+            response.context["form"],
+            "due_at",
+            "현재보다 이후의 마감 시간을 입력하세요.",
+        )
 
     def test_member_cannot_use_owner_management_actions(self):
         membership = GroupMembership.objects.create(
@@ -865,6 +1028,26 @@ class CollaborationTests(TestCase):
         owner_membership.refresh_from_db()
         self.assertEqual(owner_membership.role, GroupMembership.Role.OWNER)
 
+    def test_owner_can_demote_themselves_when_another_owner_exists(self):
+        owner_membership = GroupMembership.objects.get(
+            group=self.group, user=self.owner
+        )
+        GroupMembership.objects.create(
+            group=self.group,
+            user=self.friend,
+            role=GroupMembership.Role.OWNER,
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.post(
+            reverse("manage_member", args=[owner_membership.id]),
+            {"action": "make_member"},
+        )
+
+        self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
+        owner_membership.refresh_from_db()
+        self.assertEqual(owner_membership.role, GroupMembership.Role.MEMBER)
+
     def test_owner_can_delete_group_with_group_name_confirmation(self):
         group_id = self.group.id
         assignment_id = self.assignment.id
@@ -920,7 +1103,7 @@ class CollaborationTests(TestCase):
         )
         self.assertEqual(member_response.status_code, 403)
 
-    def test_member_can_leave_group_and_personal_progress_is_deleted(self):
+    def test_member_can_leave_and_rejoin_without_losing_personal_progress(self):
         membership = GroupMembership.objects.create(
             group=self.group, user=self.friend
         )
@@ -939,9 +1122,21 @@ class CollaborationTests(TestCase):
         self.assertFalse(
             GroupMembership.objects.filter(id=membership.id).exists()
         )
-        self.assertFalse(
+        self.assertTrue(
             AssignmentProgress.objects.filter(id=progress.id).exists()
         )
+
+        rejoin_response = self.client.post(
+            reverse("join_group"), {"invite_code": self.group.invite_code}
+        )
+        self.assertRedirects(
+            rejoin_response, reverse("group_detail", args=[self.group.id])
+        )
+        self.assertTrue(
+            GroupMembership.objects.filter(group=self.group, user=self.friend).exists()
+        )
+        progress.refresh_from_db()
+        self.assertEqual(progress.status, AssignmentProgress.Status.DOING)
 
     def test_sole_owner_cannot_leave_group(self):
         self.client.force_login(self.owner)

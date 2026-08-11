@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Count, Q
 from django.core.mail import send_mail
@@ -23,6 +24,7 @@ from .forms import (
     JoinGroupForm,
     ProgressForm,
     AccountDeleteForm,
+    ResendVerificationForm,
     SignupForm,
 )
 from .models import (
@@ -33,6 +35,7 @@ from .models import (
     EmailVerification,
     PeerReminder,
     PushSubscription,
+    create_verification_token,
 )
 from .services import calculate_risk, remaining_text
 
@@ -64,34 +67,83 @@ def health_check(request):
     return JsonResponse({"status": "ok"})
 
 
+def send_verification_email(request, user, token):
+    verification_path = reverse("verify_email", args=[token])
+    verification_url = (
+        f"{settings.SITE_URL}{verification_path}"
+        if settings.SITE_URL
+        else request.build_absolute_uri(verification_path)
+    )
+    send_mail(
+        "[우선콕] 이메일을 인증해 주세요",
+        f"아래 링크를 열어 이메일 인증을 완료하세요.\n\n{verification_url}",
+        None,
+        [user.email],
+    )
+
+
 def signup(request):
     if request.user.is_authenticated:
         return redirect("dashboard")
     form = SignupForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        with transaction.atomic():
-            user = form.save(commit=False)
-            user.is_active = False
-            user.save()
-            verification = EmailVerification.objects.create(user=user)
-        verification_path = reverse("verify_email", args=[verification.token])
-        verification_url = (
-            f"{settings.SITE_URL}{verification_path}"
-            if settings.SITE_URL
-            else request.build_absolute_uri(verification_path)
-        )
-        send_mail(
-            "[우선콕] 이메일을 인증해 주세요",
-            f"아래 링크를 열어 이메일 인증을 완료하세요.\n\n{verification_url}",
-            None,
-            [user.email],
-        )
-        return render(
-            request,
-            "registration/verification_sent.html",
-            {"email": user.email},
-        )
+        try:
+            with transaction.atomic():
+                user = form.save(commit=False)
+                user.is_active = False
+                user.save()
+                verification = EmailVerification.objects.create(user=user)
+                send_verification_email(request, user, verification.token)
+        except Exception:
+            logger.exception("Signup verification email failed")
+            form.add_error(
+                None,
+                "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.",
+            )
+        else:
+            return render(
+                request,
+                "registration/verification_sent.html",
+                {"email": user.email},
+            )
     return render(request, "registration/signup.html", {"form": form})
+
+
+def resend_verification(request):
+    if request.user.is_authenticated:
+        return redirect("dashboard")
+
+    form = ResendVerificationForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = User.objects.filter(
+            email__iexact=form.cleaned_data["email"], is_active=False
+        ).first()
+        if user is not None:
+            try:
+                with transaction.atomic():
+                    verification, _ = EmailVerification.objects.get_or_create(user=user)
+                    verification.token = create_verification_token()
+                    verification.created_at = timezone.now()
+                    verification.save(update_fields=["token", "created_at"])
+                    send_verification_email(request, user, verification.token)
+            except Exception:
+                logger.exception("Verification email resend failed for user %s", user.pk)
+                form.add_error(
+                    None,
+                    "인증 메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.",
+                )
+                return render(
+                    request,
+                    "registration/resend_verification.html",
+                    {"form": form},
+                )
+        return render(request, "registration/resend_verification_done.html")
+
+    return render(
+        request,
+        "registration/resend_verification.html",
+        {"form": form},
+    )
 
 
 def verify_email(request, token):
@@ -590,9 +642,6 @@ def leave_group(request, group_id):
             )
             return redirect("group_detail", group_id=group_id)
     group_name = membership.group.name
-    AssignmentProgress.objects.filter(
-        user=request.user, assignment__group=membership.group
-    ).delete()
     membership.delete()
     messages.success(request, f"{group_name} 그룹에서 나왔습니다.")
     return redirect("courses")
@@ -688,6 +737,7 @@ def manage_member(request, membership_id):
     owner_count = membership.group.memberships.filter(
         role=GroupMembership.Role.OWNER
     ).count()
+    self_demoted = False
 
     if action in {"remove", "make_member"} and (
         membership.role == GroupMembership.Role.OWNER and owner_count <= 1
@@ -703,9 +753,12 @@ def manage_member(request, membership_id):
     elif action == "make_member":
         membership.role = GroupMembership.Role.MEMBER
         membership.save(update_fields=["role"])
+        self_demoted = membership.user_id == request.user.id
         messages.success(request, "관리자 권한을 해제했습니다.")
     else:
         messages.error(request, "올바르지 않은 관리 요청입니다.")
+    if self_demoted:
+        return redirect("group_detail", group_id=membership.group_id)
     return redirect("group_manage", group_id=membership.group_id)
 
 
