@@ -32,6 +32,7 @@ from .notifications import (
     send_assignment_notifications,
     send_overdue_assignment_broadcasts,
 )
+from .verification import cleanup_expired_email_verifications
 
 
 class DeploymentCommandTests(TestCase):
@@ -678,6 +679,7 @@ class CollaborationTests(TestCase):
         self.assertRedirects(verify_response, reverse("login"))
         user.refresh_from_db()
         self.assertTrue(user.is_active)
+        self.assertFalse(EmailVerification.objects.filter(user=user).exists())
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_inactive_user_can_request_a_new_verification_email(self):
@@ -793,8 +795,43 @@ class CollaborationTests(TestCase):
             reverse("verify_email", args=[verification.token])
         )
 
-        self.assertRedirects(response, reverse("signup"))
-        self.assertFalse(User.objects.filter(pk=user.pk).exists())
+        self.assertRedirects(response, reverse("resend_verification"))
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(EmailVerification.objects.filter(user=user).exists())
+
+    @override_settings(EMAIL_VERIFICATION_MAX_AGE_SECONDS=60)
+    def test_expired_verification_cleanup_keeps_inactive_user_for_resend(self):
+        now = timezone.now()
+        expired_user = User.objects.create_user(
+            "cleanup-expired",
+            email="cleanup-expired@example.com",
+            password="strong-pass-8472",
+            is_active=False,
+        )
+        fresh_user = User.objects.create_user(
+            "cleanup-fresh",
+            email="cleanup-fresh@example.com",
+            password="strong-pass-8472",
+            is_active=False,
+        )
+        expired = EmailVerification.objects.create(user=expired_user)
+        fresh = EmailVerification.objects.create(user=fresh_user)
+        EmailVerification.objects.filter(pk=expired.pk).update(
+            created_at=now - timedelta(minutes=2)
+        )
+
+        deleted_count = cleanup_expired_email_verifications(now)
+
+        self.assertEqual(deleted_count, 1)
+        self.assertFalse(EmailVerification.objects.filter(pk=expired.pk).exists())
+        self.assertTrue(EmailVerification.objects.filter(pk=fresh.pk).exists())
+        self.assertTrue(User.objects.filter(pk=expired_user.pk, is_active=False).exists())
+
+        expired_link_response = self.client.get(
+            reverse("verify_email", args=[expired.token])
+        )
+        self.assertRedirects(expired_link_response, reverse("resend_verification"))
 
     @override_settings(
         SENSITIVE_POST_RATE_LIMIT_REQUESTS=1,
