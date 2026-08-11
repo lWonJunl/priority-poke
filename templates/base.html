@@ -47,7 +47,10 @@
             <a href="mailto:prioritypoke2026@gmail.com">문의 prioritypoke2026@gmail.com</a>
         </div>
     </footer>
-    {% if user.is_authenticated %}<script src="{% static 'tracker/nav.js' %}?v=1" defer></script>{% endif %}
+    {% if user.is_authenticated %}
+        <script src="{% static 'tracker/interactions.js' %}?v=1" defer></script>
+        <script src="{% static 'tracker/nav.js' %}?v=1" defer></script>
+    {% endif %}
     {% block scripts %}{% endblock %}
 </body>
 </html>

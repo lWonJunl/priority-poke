@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from datetime import timedelta
 
 from django.conf import settings
@@ -7,10 +8,11 @@ from django.contrib import messages
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.core.mail import send_mail
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import URLValidator
 from django.http import FileResponse, JsonResponse
 from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -92,6 +94,8 @@ def signup(request):
                 user.save()
                 verification = EmailVerification.objects.create(user=user)
                 send_verification_email(request, user, verification.token)
+        except IntegrityError:
+            form.add_error("email", "이미 사용 중인 이메일입니다.")
         except Exception:
             logger.exception("Signup verification email failed")
             form.add_error(
@@ -376,6 +380,25 @@ def service_worker(request):
     return response
 
 
+WEBPUSH_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
+
+
+def valid_push_subscription_values(endpoint, p256dh, auth):
+    if not all(isinstance(value, str) for value in (endpoint, p256dh, auth)):
+        return False
+    if not (1 <= len(endpoint) <= 2048):
+        return False
+    if not (80 <= len(p256dh) <= 120 and 16 <= len(auth) <= 64):
+        return False
+    if not WEBPUSH_KEY_PATTERN.fullmatch(p256dh) or not WEBPUSH_KEY_PATTERN.fullmatch(auth):
+        return False
+    try:
+        URLValidator(schemes=["https"])(endpoint)
+    except ValidationError:
+        return False
+    return True
+
+
 @login_required
 @require_POST
 def save_push_subscription(request):
@@ -388,10 +411,40 @@ def save_push_subscription(request):
     except (json.JSONDecodeError, KeyError, TypeError):
         return JsonResponse({"error": "올바르지 않은 구독 정보입니다."}, status=400)
 
-    PushSubscription.objects.update_or_create(
-        endpoint=endpoint,
-        defaults={"user": request.user, "p256dh": p256dh, "auth": auth},
-    )
+    if not valid_push_subscription_values(endpoint, p256dh, auth):
+        return JsonResponse({"error": "올바르지 않은 구독 정보입니다."}, status=400)
+
+    with transaction.atomic():
+        User.objects.select_for_update().get(pk=request.user.pk)
+        existing = PushSubscription.objects.select_for_update().filter(
+            endpoint=endpoint
+        ).first()
+        if existing is not None and existing.user_id != request.user.id:
+            return JsonResponse(
+                {"error": "다른 계정에 등록된 알림 구독입니다."},
+                status=409,
+            )
+        if existing is None:
+            if request.user.push_subscriptions.count() >= settings.MAX_PUSH_SUBSCRIPTIONS_PER_USER:
+                return JsonResponse(
+                    {
+                        "error": (
+                            "등록 가능한 알림 기기 수를 초과했습니다. "
+                            "사용하지 않는 기기의 알림을 먼저 해제해 주세요."
+                        )
+                    },
+                    status=400,
+                )
+            PushSubscription.objects.create(
+                endpoint=endpoint,
+                user=request.user,
+                p256dh=p256dh,
+                auth=auth,
+            )
+        else:
+            existing.p256dh = p256dh
+            existing.auth = auth
+            existing.save(update_fields=["p256dh", "auth", "updated_at"])
     return JsonResponse({"ok": True})
 
 

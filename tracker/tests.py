@@ -7,6 +7,7 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
+from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -414,6 +415,17 @@ class CollaborationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
+    def test_security_headers_are_applied(self):
+        response = self.client.get(reverse("landing"))
+
+        self.assertIn("default-src 'self'", response["Content-Security-Policy"])
+        self.assertIn("script-src 'self'", response["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", response["Content-Security-Policy"])
+        self.assertEqual(
+            response["Permissions-Policy"],
+            "camera=(), geolocation=(), microphone=()",
+        )
+
     def test_notification_inbox_is_private_and_can_mark_all_read(self):
         own_notification = SiteNotification.objects.create(
             user=self.owner,
@@ -681,6 +693,15 @@ class CollaborationTests(TestCase):
         self.assertTrue(user.is_active)
         self.assertFalse(EmailVerification.objects.filter(user=user).exists())
 
+    def test_database_rejects_case_insensitive_duplicate_email(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.create_user(
+                    "duplicate-email-user",
+                    email="OWNER@EXAMPLE.COM",
+                    password="strong-test-pass-8472",
+                )
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_inactive_user_can_request_a_new_verification_email(self):
         user = User.objects.create_user(
@@ -846,6 +867,31 @@ class CollaborationTests(TestCase):
         self.assertEqual(second.status_code, 429)
         cache.clear()
 
+    @override_settings(
+        SENSITIVE_POST_RATE_LIMIT_REQUESTS=1,
+        SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS=60,
+    )
+    def test_admin_login_and_test_push_are_rate_limited(self):
+        cache.clear()
+        first_admin = self.client.post(
+            "/admin/login/",
+            {"username": "nobody", "password": "wrong"},
+        )
+        second_admin = self.client.post(
+            "/admin/login/",
+            {"username": "nobody", "password": "wrong"},
+        )
+        self.assertNotEqual(first_admin.status_code, 429)
+        self.assertEqual(second_admin.status_code, 429)
+
+        cache.clear()
+        self.client.force_login(self.owner)
+        first_push = self.client.post(reverse("push_test"))
+        second_push = self.client.post(reverse("push_test"))
+        self.assertNotEqual(first_push.status_code, 429)
+        self.assertEqual(second_push.status_code, 429)
+        cache.clear()
+
     def test_authenticated_user_can_change_password(self):
         self.client.force_login(self.owner)
         response = self.client.post(
@@ -932,7 +978,7 @@ class CollaborationTests(TestCase):
         self.client.force_login(self.owner)
         subscription = {
             "endpoint": "https://push.example.test/subscription-1",
-            "keys": {"p256dh": "test-p256dh", "auth": "test-auth"},
+            "keys": {"p256dh": "B" * 87, "auth": "A" * 22},
         }
         save_response = self.client.post(
             reverse("push_subscribe"),
@@ -955,6 +1001,62 @@ class CollaborationTests(TestCase):
         self.assertFalse(
             PushSubscription.objects.filter(endpoint=subscription["endpoint"]).exists()
         )
+
+    def test_push_subscription_rejects_invalid_stolen_and_excess_entries(self):
+        endpoint = "https://push.example.test/friend-device"
+        PushSubscription.objects.create(
+            user=self.friend,
+            endpoint=endpoint,
+            p256dh="B" * 87,
+            auth="A" * 22,
+        )
+        self.client.force_login(self.owner)
+
+        invalid = self.client.post(
+            reverse("push_subscribe"),
+            data=json.dumps(
+                {
+                    "endpoint": "javascript:alert(1)",
+                    "keys": {"p256dh": "short", "auth": "short"},
+                }
+            ),
+            content_type="application/json",
+        )
+        stolen = self.client.post(
+            reverse("push_subscribe"),
+            data=json.dumps(
+                {
+                    "endpoint": endpoint,
+                    "keys": {"p256dh": "C" * 87, "auth": "D" * 22},
+                }
+            ),
+            content_type="application/json",
+        )
+
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(stolen.status_code, 409)
+        existing = PushSubscription.objects.get(endpoint=endpoint)
+        self.assertEqual(existing.user, self.friend)
+        self.assertEqual(existing.p256dh, "B" * 87)
+
+        with self.settings(MAX_PUSH_SUBSCRIPTIONS_PER_USER=1):
+            PushSubscription.objects.create(
+                user=self.owner,
+                endpoint="https://push.example.test/owner-device-1",
+                p256dh="B" * 87,
+                auth="A" * 22,
+            )
+            excess = self.client.post(
+                reverse("push_subscribe"),
+                data=json.dumps(
+                    {
+                        "endpoint": "https://push.example.test/owner-device-2",
+                        "keys": {"p256dh": "B" * 87, "auth": "A" * 22},
+                    }
+                ),
+                content_type="application/json",
+            )
+        self.assertEqual(excess.status_code, 400)
 
     def test_member_can_open_dashboard_and_group_page(self):
         self.assignment.description = "과제 설명 확인용"

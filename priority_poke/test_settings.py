@@ -17,5 +17,12 @@ STORAGES = {
     },
 }
 
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "priority-poke-tests",
+    }
+}
+
 REFRESH_RATE_LIMIT_REQUESTS = 10000
 SENSITIVE_POST_RATE_LIMIT_REQUESTS = 10000

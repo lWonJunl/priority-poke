@@ -6,13 +6,47 @@ from django.core.cache import cache
 from django.shortcuts import render
 
 
+class SecurityHeadersMiddleware:
+    """Apply a restrictive baseline CSP and disable unused browser capabilities."""
+
+    content_security_policy = "; ".join(
+        [
+            "default-src 'self'",
+            "base-uri 'self'",
+            "connect-src 'self'",
+            "font-src 'self'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+            "img-src 'self' data:",
+            "object-src 'none'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+            "worker-src 'self'",
+        ]
+    )
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        response.setdefault("Content-Security-Policy", self.content_security_policy)
+        response.setdefault(
+            "Permissions-Policy",
+            "camera=(), geolocation=(), microphone=()",
+        )
+        return response
+
+
 class RefreshRateLimitMiddleware:
     sensitive_post_paths = {
+        "/admin/login/",
         "/accounts/login/",
         "/accounts/signup/",
         "/accounts/password/reset/",
         "/accounts/verification/resend/",
         "/groups/join/",
+        "/push/test/",
     }
 
     def __init__(self, get_response):
@@ -40,7 +74,11 @@ class RefreshRateLimitMiddleware:
         if cache.add(count_key, 1, timeout=window_seconds + 1):
             count = 1
         else:
-            count = cache.incr(count_key)
+            try:
+                count = cache.incr(count_key)
+            except ValueError:
+                cache.set(count_key, 1, timeout=window_seconds + 1)
+                count = 1
 
         if count > settings.REFRESH_RATE_LIMIT_REQUESTS:
             cache.set(block_key, True, timeout=block_seconds)
@@ -56,7 +94,11 @@ class RefreshRateLimitMiddleware:
         if cache.add(key, 1, timeout=window_seconds + 1):
             count = 1
         else:
-            count = cache.incr(key)
+            try:
+                count = cache.incr(key)
+            except ValueError:
+                cache.set(key, 1, timeout=window_seconds + 1)
+                count = 1
         if count > settings.SENSITIVE_POST_RATE_LIMIT_REQUESTS:
             return self.blocked_response(request, window_seconds)
         return None
