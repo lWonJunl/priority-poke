@@ -117,10 +117,10 @@
                         <div class="broadcast-action" data-broadcast-due-at="{{ row.due_at_ms }}">
                             <div>
                                 <strong>마감까지 3시간도 남지 않았습니다.</strong>
-                                <span data-incomplete-count-label>미완료 {{ row.incomplete_members|length }}명 · 상태를 확인한 뒤 전체 알림을 보낼 수 있습니다.</span>
+                                <span data-incomplete-count-label>미완료 {{ row.incomplete_members|length }}명 · 상태를 확인한 뒤 전체 공지를 보낼 수 있습니다.</span>
                             </div>
-                            <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('위 미완료 구성원을 공개하고 그룹 전체에 한 번만 알림을 보낼까요?');">
-                                {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 알림</button>
+                            <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('위 미완료 구성원을 공개하고 그룹 전체에 한 번만 공지를 보낼까요?');">
+                                {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 공지</button>
                             </form>
                         </div>
                     {% endif %}
@@ -161,4 +161,4 @@
 </div>
 {% endblock %}
 
-{% block scripts %}<script src="{% static 'tracker/group_detail.js' %}?v=4" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'tracker/group_detail.js' %}?v=5" defer></script>{% endblock %}

@@ -813,7 +813,7 @@ def send_assignment_broadcast(request, assignment_id):
 
     remaining = assignment.due_at - timezone.now()
     if not timedelta(0) < remaining <= timedelta(hours=3):
-        messages.error(request, "전체 알림은 마감 3시간 전부터 한 번만 보낼 수 있습니다.")
+        messages.error(request, "전체 공지는 마감 3시간 전부터 한 번만 보낼 수 있습니다.")
         return redirect("group_detail", group_id=group.id)
 
     memberships = list(
@@ -835,7 +835,7 @@ def send_assignment_broadcast(request, assignment_id):
         != AssignmentProgress.Status.DONE
     ]
     if not incomplete_members:
-        messages.info(request, "모든 구성원이 완료해 전체 알림을 보낼 필요가 없습니다.")
+        messages.info(request, "모든 구성원이 완료해 전체 공지를 보낼 필요가 없습니다.")
         return redirect("group_detail", group_id=group.id)
 
     if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
@@ -848,7 +848,7 @@ def send_assignment_broadcast(request, assignment_id):
             assignment=assignment,
             source=AssignmentBroadcast.Source.MANUAL,
         ).exists():
-            messages.info(request, "이 할 일의 전체 알림은 이미 발송했습니다.")
+            messages.info(request, "이 할 일의 전체 공지는 이미 발송했습니다.")
             return redirect("group_detail", group_id=group.id)
         broadcast = AssignmentBroadcast.objects.create(
             assignment=assignment,
@@ -878,7 +878,7 @@ def send_assignment_broadcast(request, assignment_id):
             )
         payload = json.dumps(
             {
-                "title": "우선콕 전체 알림",
+                "title": "우선콕 전체 공지",
                 "body": body,
                 "url": reverse("group_detail", args=[group.id]),
                 "tag": f"assignment-broadcast-{assignment.id}",
@@ -910,7 +910,7 @@ def send_assignment_broadcast(request, assignment_id):
         broadcast.delete()
         messages.error(
             request,
-            "알림을 받을 수 있는 구성원이 없어 전체 알림을 등록하지 않았습니다.",
+            "알림을 받을 수 있는 구성원이 없어 전체 공지를 등록하지 않았습니다.",
         )
         return redirect("group_detail", group_id=group.id)
 

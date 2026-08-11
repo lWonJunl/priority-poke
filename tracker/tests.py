@@ -219,7 +219,7 @@ class AssignmentNotificationTests(TestCase):
         self.assertIsNone(broadcast.sender)
         self.assertEqual(broadcast.incomplete_usernames, [self.user.username])
         payload = json.loads(mocked_webpush.call_args.kwargs["data"])
-        self.assertEqual(payload["title"], "우선콕 마감 후 전체 알림")
+        self.assertEqual(payload["title"], "우선콕 마감 전체 공지")
         self.assertEqual(payload["event"], "overdue-broadcast")
         self.assertEqual(payload["broadcastId"], broadcast.id)
         self.assertEqual(payload["assignmentTitle"], assignment.title)
@@ -438,7 +438,7 @@ class CollaborationTests(TestCase):
 
         self.assertContains(login_response, "내 과제 현황을")
         self.assertContains(login_response, "로그인", count=4)
-        self.assertContains(signup_response, "과제 관리를")
+        self.assertContains(signup_response, "친구와 마감을")
         self.assertContains(signup_response, "계정 만들기")
 
     @override_settings(

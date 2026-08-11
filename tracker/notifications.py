@@ -84,7 +84,7 @@ def _notification_payload(assignment, slot):
 def send_overdue_assignment_broadcasts(now=None):
     """Create one overdue notice and push it to every current group member."""
     if not settings.WEBPUSH_VAPID_PRIVATE_KEY or not settings.WEBPUSH_VAPID_PUBLIC_KEY:
-        raise ImproperlyConfigured("자동 전체 알림에 필요한 VAPID 키가 없습니다.")
+        raise ImproperlyConfigured("자동 전체 공지에 필요한 VAPID 키가 없습니다.")
 
     now = now or timezone.now()
     assignments = list(
@@ -157,7 +157,7 @@ def send_overdue_assignment_broadcasts(now=None):
         for membership in memberships:
             payload = json.dumps(
                 {
-                    "title": "우선콕 마감 후 전체 알림",
+                    "title": "우선콕 마감 전체 공지",
                     "body": assignment_overdue_push_message(
                         assignment.title, [visible_names]
                     ),
