@@ -10,7 +10,30 @@
     <p class="required-guide"><span>*</span> 표시는 필수 입력 항목입니다.</p>
     <form method="post" class="stack-form">
         {% csrf_token %}
-        {{ form.as_p }}
+        {% for field in form %}
+            {% if field.name == 'show_member_progress' %}
+                <div class="sharing-option{% if field.errors %} has-error{% endif %}">
+                    <label class="sharing-option-row" for="{{ field.id_for_label }}">
+                        <span class="sharing-option-copy">
+                            <strong>{{ field.label }}</strong>
+                            {% if field.help_text %}<span>{{ field.help_text }}</span>{% endif %}
+                        </span>
+                        <span class="toggle-switch">
+                            {{ field }}
+                            <span class="toggle-slider" aria-hidden="true"></span>
+                        </span>
+                    </label>
+                    {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </div>
+            {% else %}
+                <p{% if field.field.required %} class="required-field"{% endif %}>
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
+                    {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                </p>
+            {% endif %}
+        {% endfor %}
         <div class="form-actions">
             <a class="button secondary" href="{% if editing %}{% url 'group_manage' group.id %}{% else %}{% url 'courses' %}{% endif %}">취소</a>
             <button class="button primary" type="submit">{% if editing %}수정 완료{% else %}그룹 만들기{% endif %}</button>

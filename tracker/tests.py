@@ -14,6 +14,7 @@ from py_vapid import Vapid, b64urldecode
 
 from .models import (
     Assignment,
+    AssignmentBroadcast,
     AssignmentNotification,
     AssignmentProgress,
     ClassGroup,
@@ -254,6 +255,15 @@ class CollaborationTests(TestCase):
         self.assertEqual(ClassGroup.objects.count(), before_count)
         form = response.context["form"]
         self.assertFormError(form, "name", "필수 항목입니다.")
+
+    def test_group_form_renders_member_progress_as_a_toggle_option(self):
+        self.client.force_login(self.owner)
+
+        response = self.client.get(reverse("create_group"))
+
+        self.assertContains(response, 'class="sharing-option')
+        self.assertContains(response, 'class="toggle-switch"')
+        self.assertContains(response, 'name="show_member_progress"')
 
     def test_landing_and_login_flow(self):
         landing_response = self.client.get(reverse("landing"))
@@ -755,6 +765,160 @@ class CollaborationTests(TestCase):
 
         self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
         self.assertEqual(PeerReminder.objects.count(), 1)
+        mocked_webpush.assert_not_called()
+
+    def test_peer_reminder_cooldown_remaining_time_is_visible(self):
+        now = timezone.now()
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        GroupMembership.objects.create(group=self.group, user=self.friend)
+        reminder = PeerReminder.objects.create(
+            assignment=self.assignment,
+            sender=self.owner,
+            recipient=self.friend,
+            delivered_count=1,
+        )
+        PeerReminder.objects.filter(pk=reminder.pk).update(
+            sent_at=now - timedelta(minutes=10)
+        )
+        self.client.force_login(self.owner)
+
+        with patch("tracker.views.timezone.now", return_value=now):
+            response = self.client.get(reverse("group_detail", args=[self.group.id]))
+
+        self.assertContains(response, "20분 후 가능")
+        self.assertContains(response, "data-poke-available-at=")
+        self.assertContains(response, "poke-cooldown")
+
+    def test_assignment_broadcast_is_available_only_within_three_hours(self):
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        GroupMembership.objects.create(group=self.group, user=self.friend)
+        self.client.force_login(self.owner)
+
+        early_page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertNotContains(early_page, 'class="broadcast-button"')
+
+        self.assignment.due_at = timezone.now() + timedelta(hours=2)
+        self.assignment.save(update_fields=["due_at"])
+        urgent_page = self.client.get(reverse("group_detail", args=[self.group.id]))
+
+        self.assertContains(urgent_page, 'class="broadcast-button"')
+        self.assertContains(urgent_page, "미완료 2명")
+
+    @override_settings(
+        WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
+        WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
+        WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
+    )
+    @patch("tracker.views.webpush")
+    def test_assignment_broadcast_notifies_everyone_and_is_saved_once(
+        self, mocked_webpush
+    ):
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        GroupMembership.objects.create(group=self.group, user=self.friend)
+        self.assignment.due_at = timezone.now() + timedelta(hours=2)
+        self.assignment.save(update_fields=["due_at"])
+        AssignmentProgress.objects.create(
+            assignment=self.assignment,
+            user=self.friend,
+            status=AssignmentProgress.Status.DONE,
+        )
+        PushSubscription.objects.create(
+            user=self.owner,
+            endpoint="https://push.example.test/broadcast-owner",
+            p256dh="owner-p256dh",
+            auth="owner-auth",
+        )
+        PushSubscription.objects.create(
+            user=self.friend,
+            endpoint="https://push.example.test/broadcast-friend",
+            p256dh="friend-p256dh",
+            auth="friend-auth",
+        )
+        self.client.force_login(self.owner)
+        url = reverse("send_assignment_broadcast", args=[self.assignment.id])
+
+        first_response = self.client.post(url)
+        second_response = self.client.post(url)
+
+        self.assertRedirects(
+            first_response, reverse("group_detail", args=[self.group.id])
+        )
+        self.assertRedirects(
+            second_response, reverse("group_detail", args=[self.group.id])
+        )
+        self.assertEqual(mocked_webpush.call_count, 2)
+        broadcast = AssignmentBroadcast.objects.get(assignment=self.assignment)
+        self.assertEqual(broadcast.sender, self.owner)
+        self.assertEqual(broadcast.incomplete_usernames, [self.owner.username])
+        self.assertEqual(broadcast.recipient_count, 2)
+        self.assertEqual(broadcast.delivered_user_count, 2)
+
+        page = self.client.get(reverse("group_detail", args=[self.group.id]))
+        self.assertContains(page, "전체 알림 공지")
+        self.assertContains(page, self.owner.username)
+        self.assertNotContains(page, "현재 미완료:</strong> friend")
+        self.assertNotContains(page, 'class="broadcast-button"')
+
+        AssignmentProgress.objects.create(
+            assignment=self.assignment,
+            user=self.owner,
+            status=AssignmentProgress.Status.DONE,
+        )
+        completed_page = self.client.get(
+            reverse("group_detail", args=[self.group.id])
+        )
+
+        self.assertNotContains(completed_page, "전체 알림 공지")
+        self.assertNotContains(completed_page, 'class="broadcast-button"')
+        self.assertTrue(
+            AssignmentBroadcast.objects.filter(assignment=self.assignment).exists()
+        )
+
+    @override_settings(
+        WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
+        WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
+        WEBPUSH_VAPID_SUBJECT="mailto:test@example.com",
+    )
+    @patch("tracker.views.webpush")
+    def test_assignment_broadcast_rejects_invalid_conditions(self, mocked_webpush):
+        GroupMembership.objects.create(group=self.group, user=self.friend)
+        self.client.force_login(self.owner)
+        url = reverse("send_assignment_broadcast", args=[self.assignment.id])
+
+        hidden_progress_response = self.client.post(url)
+        self.assertEqual(hidden_progress_response.status_code, 403)
+
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        too_early_response = self.client.post(url)
+
+        self.assertRedirects(
+            too_early_response, reverse("group_detail", args=[self.group.id])
+        )
+        self.assertFalse(AssignmentBroadcast.objects.exists())
+        mocked_webpush.assert_not_called()
+
+        self.assignment.due_at = timezone.now() + timedelta(hours=2)
+        self.assignment.save(update_fields=["due_at"])
+        AssignmentProgress.objects.create(
+            assignment=self.assignment,
+            user=self.owner,
+            status=AssignmentProgress.Status.DONE,
+        )
+        AssignmentProgress.objects.create(
+            assignment=self.assignment,
+            user=self.friend,
+            status=AssignmentProgress.Status.DONE,
+        )
+        all_done_response = self.client.post(url)
+
+        self.assertRedirects(
+            all_done_response, reverse("group_detail", args=[self.group.id])
+        )
+        self.assertFalse(AssignmentBroadcast.objects.exists())
         mocked_webpush.assert_not_called()
 
     def test_peer_reminder_requires_shared_progress_option(self):

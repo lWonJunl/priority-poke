@@ -182,6 +182,23 @@ class PeerReminder(models.Model):
         ordering = ["-sent_at"]
 
 
+class AssignmentBroadcast(models.Model):
+    assignment = models.OneToOneField(
+        Assignment,
+        on_delete=models.CASCADE,
+        related_name="broadcast",
+    )
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="assignment_broadcasts",
+    )
+    incomplete_usernames = models.JSONField(default=list)
+    recipient_count = models.PositiveSmallIntegerField(default=0)
+    delivered_user_count = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class EmailVerification(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
