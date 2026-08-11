@@ -33,6 +33,11 @@ urlpatterns = [
     path("groups/join/", views.join_group, name="join_group"),
     path("groups/<int:group_id>/", views.group_detail, name="group_detail"),
     path(
+        "groups/<int:group_id>/live-state/",
+        views.group_live_state,
+        name="group_live_state",
+    ),
+    path(
         "groups/<int:group_id>/manage/",
         views.group_manage,
         name="group_manage",

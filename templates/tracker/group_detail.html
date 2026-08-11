@@ -29,18 +29,18 @@
     </div>
 </div>
 
-<div class="assignment-list">
+<div class="assignment-list" data-live-state-url="{% url 'group_live_state' group.id %}">
     {% for row in assignment_rows %}
-        <article class="assignment-card card risk-{{ row.risk.level }}">
+        <article class="assignment-card card risk-{{ row.risk.level }}" data-assignment-id="{{ row.assignment.id }}">
             <div class="risk-dot" aria-hidden="true"></div>
             <div class="assignment-main">
                 <div class="assignment-meta">
                     <span>등록: {{ row.assignment.created_by.username }}</span>
-                    <span class="badge {{ row.risk.level }}">{{ row.risk.label }}</span>
+                    <span class="badge {{ row.risk.level }}" data-assignment-risk>{{ row.risk.label }}</span>
                 </div>
                 <h3>{{ row.assignment.title }}</h3>
                 {% if row.assignment.description %}<p class="assignment-description">{{ row.assignment.description|linebreaksbr }}</p>{% endif %}
-                <p class="deadline">{{ row.remaining }} · {{ row.assignment.due_at|date:"Y년 n월 j일 H:i" }}</p>
+                <p class="deadline"><span data-assignment-remaining>{{ row.remaining }}</span> · {{ row.assignment.due_at|date:"Y년 n월 j일 H:i" }}</p>
                 {% if is_owner or row.assignment.created_by == user %}
                     <div class="item-admin-actions">
                         <a href="{% url 'edit_assignment' row.assignment.id %}">수정</a>
@@ -52,32 +52,44 @@
             </div>
             <form method="post" action="{% url 'update_progress' row.assignment.id %}">
                 {% csrf_token %}
-                <select name="status" onchange="this.form.submit()" aria-label="{{ row.assignment.title }} 진행 상태">
+                <select name="status" data-assignment-progress-select onchange="this.form.submit()" aria-label="{{ row.assignment.title }} 진행 상태">
                     {% for value, label in status_choices %}
                         <option value="{{ value }}" {% if row.status == value %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                 </select>
             </form>
-            {% if row.show_broadcast %}
-                {% for broadcast in row.visible_broadcasts %}
-                    <aside class="assignment-broadcast{% if broadcast.source == 'automatic' %} automatic{% endif %}" aria-label="{% if broadcast.source == 'automatic' %}마감 후 자동 공지{% else %}전체 알림 공지{% endif %}">
+            <div class="assignment-broadcast-slot" data-broadcast-slot>
+                {% if row.show_broadcast %}
+                    {% for broadcast in row.visible_broadcasts %}
+                    <aside
+                        class="assignment-broadcast{% if broadcast.source == 'automatic' %} automatic{% endif %}"
+                        aria-label="전체 공지"
+                        {% if broadcast.source == 'automatic' %}
+                            data-overdue-broadcast-id="{{ broadcast.id }}"
+                            data-overdue-assignment-title="{{ row.assignment.title }}"
+                            data-overdue-message="{{ broadcast.display_message }}"
+                        {% endif %}
+                        data-assignment-broadcast-id="{{ broadcast.id }}"
+                        data-assignment-broadcast-source="{{ broadcast.source }}"
+                    >
                         <div class="broadcast-heading">
-                            <strong><span aria-hidden="true">📢</span> {% if broadcast.source == 'automatic' %}마감 후 자동 공지{% else %}전체 알림{% endif %}</strong>
+                            <strong><span aria-hidden="true">📢</span> 전체 공지</strong>
                             <time datetime="{{ broadcast.created_at|date:'c' }}">{{ broadcast.created_at|date:"n월 j일 H:i" }}</time>
                         </div>
                         <p class="broadcast-incomplete"><strong>{{ broadcast.display_message }}</strong></p>
                     </aside>
-                {% endfor %}
-            {% endif %}
+                    {% endfor %}
+                {% endif %}
+            </div>
             {% if group.show_member_progress %}
                 <details class="member-progress-panel">
                     <summary>구성원 현황</summary>
                     <div class="member-progress-list">
                         {% for item in row.member_progress %}
-                            <div class="member-progress-item">
+                            <div class="member-progress-item" data-member-progress-user-id="{{ item.membership.user.id }}">
                                 <div>
                                     <span class="member-progress-name">{{ item.membership.user.username }}</span>
-                                    <span class="progress-status status-{{ item.status }}">{{ item.status_label }}</span>
+                                    <span class="progress-status status-{{ item.status }}" data-member-progress-status>{{ item.status_label }}</span>
                                 </div>
                                 {% if item.membership.user != user and item.status != 'done' %}
                                     {% if item.can_remind %}
@@ -105,7 +117,7 @@
                         <div class="broadcast-action" data-broadcast-due-at="{{ row.due_at_ms }}">
                             <div>
                                 <strong>마감까지 3시간도 남지 않았습니다.</strong>
-                                <span>미완료 {{ row.incomplete_members|length }}명 · 상태를 확인한 뒤 전체 알림을 보낼 수 있습니다.</span>
+                                <span data-incomplete-count-label>미완료 {{ row.incomplete_members|length }}명 · 상태를 확인한 뒤 전체 알림을 보낼 수 있습니다.</span>
                             </div>
                             <form method="post" action="{% url 'send_assignment_broadcast' row.assignment.id %}" onsubmit="return confirm('위 미완료 구성원을 공개하고 그룹 전체에 한 번만 알림을 보낼까요?');">
                                 {% csrf_token %}<button class="broadcast-button" type="submit"><span aria-hidden="true">📢</span> 전체 알림</button>
@@ -135,6 +147,18 @@
         {% csrf_token %}<button class="button danger-button" type="submit">그룹 나가기</button>
     </form>
 </section>
+
+<div class="overdue-celebration" id="overdue-celebration" hidden>
+    <div class="firework-layer" aria-hidden="true"></div>
+    <section class="overdue-popup" role="alertdialog" aria-modal="true" aria-labelledby="overdue-popup-title" aria-describedby="overdue-popup-message">
+        <button class="overdue-popup-close" type="button" aria-label="팝업 닫기">&times;</button>
+        <span class="overdue-popup-icon" aria-hidden="true">⏰</span>
+        <p class="eyebrow">DEADLINE OVER</p>
+        <h2 id="overdue-popup-title"></h2>
+        <p id="overdue-popup-message"></p>
+        <div class="overdue-popup-timer" aria-hidden="true"></div>
+    </section>
+</div>
 {% endblock %}
 
-{% block scripts %}<script src="{% static 'tracker/group_detail.js' %}?v=1" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'tracker/group_detail.js' %}?v=3" defer></script>{% endblock %}

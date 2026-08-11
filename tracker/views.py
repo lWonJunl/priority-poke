@@ -471,6 +471,14 @@ def group_detail(request, group_id):
             ),
             None,
         )
+        row["automatic_broadcast"] = next(
+            (
+                broadcast
+                for broadcast in row["broadcasts"]
+                if broadcast.source == AssignmentBroadcast.Source.AUTOMATIC
+            ),
+            None,
+        )
         row["visible_broadcasts"] = []
         row["show_broadcast"] = False
     if group.show_member_progress:
@@ -540,8 +548,13 @@ def group_detail(request, group_id):
                 item["membership"].user.username
                 for item in row["incomplete_members"]
             ]
+            visible_broadcast = (
+                row["automatic_broadcast"] or row["manual_broadcast"]
+            )
             row["visible_broadcasts"] = (
-                row["broadcasts"] if row["incomplete_members"] else []
+                [visible_broadcast]
+                if row["incomplete_members"] and visible_broadcast
+                else []
             )
             row["show_broadcast"] = bool(row["visible_broadcasts"])
             for broadcast in row["visible_broadcasts"]:
@@ -575,6 +588,108 @@ def group_detail(request, group_id):
             "is_owner": membership.role == GroupMembership.Role.OWNER,
         },
     )
+
+
+@login_required
+def group_live_state(request, group_id):
+    group = get_object_or_404(
+        ClassGroup,
+        id=group_id,
+        memberships__user=request.user,
+    )
+    assignments = list(group.assignments.prefetch_related("broadcasts"))
+    memberships = list(group.memberships.select_related("user"))
+    progress_by_pair = {
+        (progress.assignment_id, progress.user_id): progress.status
+        for progress in AssignmentProgress.objects.filter(
+            assignment__in=assignments,
+            user_id__in=[membership.user_id for membership in memberships],
+        )
+    }
+    assignment_states = []
+
+    for assignment in assignments:
+        own_status = progress_by_pair.get(
+            (assignment.id, request.user.id),
+            AssignmentProgress.Status.TODO,
+        )
+        risk = calculate_risk(assignment.due_at, own_status)
+        members = []
+        incomplete_usernames = []
+        for membership in memberships:
+            status = progress_by_pair.get(
+                (assignment.id, membership.user_id),
+                AssignmentProgress.Status.TODO,
+            )
+            members.append(
+                {
+                    "user_id": membership.user_id,
+                    "status": status,
+                    "status_label": AssignmentProgress.Status(status).label,
+                }
+            )
+            if status != AssignmentProgress.Status.DONE:
+                incomplete_usernames.append(membership.user.username)
+
+        broadcasts = list(assignment.broadcasts.all())
+        visible_broadcast = next(
+            (
+                broadcast
+                for broadcast in broadcasts
+                if broadcast.source == AssignmentBroadcast.Source.AUTOMATIC
+            ),
+            None,
+        ) or next(
+            (
+                broadcast
+                for broadcast in broadcasts
+                if broadcast.source == AssignmentBroadcast.Source.MANUAL
+            ),
+            None,
+        )
+        notices = []
+        if visible_broadcast:
+            broadcast = visible_broadcast
+            if broadcast.source == AssignmentBroadcast.Source.AUTOMATIC:
+                notice_message = assignment_overdue_notice_message(
+                    assignment.title,
+                    incomplete_usernames,
+                )
+            else:
+                notice_message = assignment_broadcast_message(
+                    assignment.title,
+                    incomplete_usernames,
+                )
+            local_created_at = timezone.localtime(broadcast.created_at)
+            notices.append(
+                {
+                    "id": broadcast.id,
+                    "source": broadcast.source,
+                    "message": notice_message,
+                    "created_at": local_created_at.isoformat(),
+                    "created_at_label": (
+                        f"{local_created_at.month}월 {local_created_at.day}일 "
+                        f"{local_created_at:%H:%M}"
+                    ),
+                }
+            )
+
+        assignment_states.append(
+            {
+                "id": assignment.id,
+                "title": assignment.title,
+                "own_status": own_status,
+                "risk": {"level": risk.level, "label": risk.label},
+                "remaining": remaining_text(assignment.due_at),
+                "members": members if group.show_member_progress else [],
+                "incomplete_count": len(incomplete_usernames),
+                "notices": notices if incomplete_usernames else [],
+            }
+        )
+
+    response = JsonResponse({"assignments": assignment_states})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 @login_required

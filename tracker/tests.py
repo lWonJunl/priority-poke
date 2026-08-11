@@ -220,6 +220,9 @@ class AssignmentNotificationTests(TestCase):
         self.assertEqual(broadcast.incomplete_usernames, [self.user.username])
         payload = json.loads(mocked_webpush.call_args.kwargs["data"])
         self.assertEqual(payload["title"], "우선콕 마감 후 전체 알림")
+        self.assertEqual(payload["event"], "overdue-broadcast")
+        self.assertEqual(payload["broadcastId"], broadcast.id)
+        self.assertEqual(payload["assignmentTitle"], assignment.title)
         self.assertEqual(
             payload["body"],
             "notify-user이 마감 지난 보고서의 마감 기한을 넘겼다는 소식입니다!!!",
@@ -266,11 +269,26 @@ class AssignmentNotificationTests(TestCase):
 
         self.client.force_login(self.user)
         page = self.client.get(reverse("group_detail", args=[self.group.id]))
-        self.assertContains(page, "전체 알림 공지")
-        self.assertContains(page, "마감 후 자동 공지")
+        self.assertContains(page, "전체 공지")
+        self.assertNotContains(page, "</span> 전체 알림</strong>")
+        self.assertNotContains(page, "마감 후 자동 공지")
+        self.assertNotContains(page, "아직도 분리된 전체 알림을")
+        self.assertContains(
+            page,
+            f'data-overdue-broadcast-id="{AssignmentBroadcast.objects.get(assignment=assignment, source=AssignmentBroadcast.Source.AUTOMATIC).id}"',
+        )
+        self.assertContains(page, 'id="overdue-celebration"')
         self.assertContains(
             page,
             "notify-user이 분리된 전체 알림 마감 기한을 넘겼답니다 !!!",
+        )
+        live_state = self.client.get(
+            reverse("group_live_state", args=[self.group.id])
+        ).json()["assignments"][0]
+        self.assertEqual(len(live_state["notices"]), 1)
+        self.assertEqual(
+            live_state["notices"][0]["source"],
+            AssignmentBroadcast.Source.AUTOMATIC,
         )
 
     @override_settings(
@@ -819,6 +837,58 @@ class CollaborationTests(TestCase):
         self.assertEqual(owner_progress.status, AssignmentProgress.Status.DONE)
         self.assertEqual(friend_progress.status, AssignmentProgress.Status.DOING)
 
+    def test_group_live_state_returns_progress_risk_and_remaining_time(self):
+        self.group.show_member_progress = True
+        self.group.save(update_fields=["show_member_progress"])
+        GroupMembership.objects.create(group=self.group, user=self.friend)
+        AssignmentProgress.objects.create(
+            assignment=self.assignment,
+            user=self.friend,
+            status=AssignmentProgress.Status.DOING,
+        )
+        self.client.force_login(self.owner)
+
+        response = self.client.get(
+            reverse("group_live_state", args=[self.group.id])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        state = response.json()["assignments"][0]
+        self.assertEqual(state["id"], self.assignment.id)
+        self.assertEqual(state["risk"]["level"], "warning")
+        self.assertIn("남음", state["remaining"])
+        progress_by_user = {
+            item["user_id"]: item for item in state["members"]
+        }
+        self.assertEqual(
+            progress_by_user[self.friend.id]["status"],
+            AssignmentProgress.Status.DOING,
+        )
+
+    def test_outsider_cannot_read_group_live_state(self):
+        self.client.force_login(self.outsider)
+
+        response = self.client.get(
+            reverse("group_live_state", args=[self.group.id])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    @override_settings(
+        REFRESH_RATE_LIMIT_REQUESTS=1,
+        REFRESH_RATE_LIMIT_WINDOW_SECONDS=60,
+        REFRESH_RATE_LIMIT_BLOCK_SECONDS=60,
+    )
+    def test_group_live_state_is_excluded_from_refresh_rate_limit(self):
+        cache.clear()
+        self.client.force_login(self.owner)
+        url = reverse("group_live_state", args=[self.group.id])
+
+        responses = [self.client.get(url) for _ in range(3)]
+
+        self.assertEqual([response.status_code for response in responses], [200, 200, 200])
+
     @override_settings(
         WEBPUSH_VAPID_PRIVATE_KEY="test-private-key",
         WEBPUSH_VAPID_PUBLIC_KEY="test-public-key",
@@ -1023,7 +1093,7 @@ class CollaborationTests(TestCase):
         self.assertEqual(broadcast.delivered_user_count, 2)
 
         page = self.client.get(reverse("group_detail", args=[self.group.id]))
-        self.assertContains(page, "전체 알림 공지")
+        self.assertContains(page, "전체 공지")
         self.assertContains(
             page,
             "owner이 아직도 연결 리스트 구현을 하지 않았답니다!!",
@@ -1040,7 +1110,7 @@ class CollaborationTests(TestCase):
             reverse("group_detail", args=[self.group.id])
         )
 
-        self.assertNotContains(completed_page, "전체 알림 공지")
+        self.assertNotContains(completed_page, "전체 공지")
         self.assertNotContains(completed_page, 'class="broadcast-button"')
         self.assertTrue(
             AssignmentBroadcast.objects.filter(assignment=self.assignment).exists()

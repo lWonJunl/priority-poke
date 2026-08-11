@@ -1281,11 +1281,15 @@ select:focus, input:focus, textarea:focus { border-color: #315bea; box-shadow: 0
     grid-column: 1 / -1;
     padding: 13px 15px;
 }
+.assignment-broadcast-slot { display: contents; }
 .assignment-broadcast.automatic {
     background: #fff1ef;
     border-color: #f0c6c2;
 }
 .assignment-broadcast.automatic .broadcast-heading strong { color: #a1322a; }
+.assignment-card,
+.assignment-card .badge,
+.assignment-card .progress-status { transition: background-color .2s ease, border-color .2s ease, color .2s ease; }
 .broadcast-heading { align-items: center; display: flex; justify-content: space-between; }
 .broadcast-heading strong { color: #725000; font-size: .82rem; }
 .broadcast-heading time { color: #8c805f; font-size: .68rem; }
@@ -1324,9 +1328,102 @@ select:focus, input:focus, textarea:focus { border-color: #315bea; box-shadow: 0
 }
 .broadcast-button:hover { background: #b9322a; }
 
+.overdue-celebration {
+    align-items: center;
+    background: rgba(20, 25, 23, .5);
+    display: flex;
+    inset: 0;
+    justify-content: center;
+    opacity: 0;
+    padding: 20px;
+    position: fixed;
+    transition: opacity .22s ease;
+    z-index: 1000;
+}
+.overdue-celebration[hidden] { display: none; }
+.overdue-celebration.is-visible { opacity: 1; }
+.overdue-popup {
+    background: #fff;
+    border: 1px solid #f0c6c2;
+    border-radius: 20px;
+    box-shadow: 0 24px 70px rgba(36, 20, 18, .25);
+    max-width: 470px;
+    overflow: hidden;
+    padding: 34px 32px 30px;
+    position: relative;
+    text-align: center;
+    transform: scale(.88) translateY(18px);
+    transition: transform .28s cubic-bezier(.2, .85, .3, 1.15);
+    width: 100%;
+    z-index: 2;
+}
+.is-visible .overdue-popup { transform: scale(1) translateY(0); }
+.overdue-popup-icon {
+    align-items: center;
+    background: #fff1ef;
+    border-radius: 50%;
+    display: inline-flex;
+    font-size: 2rem;
+    height: 66px;
+    justify-content: center;
+    margin-bottom: 15px;
+    width: 66px;
+}
+.overdue-popup .eyebrow { color: #c13c33; margin: 0 0 7px; }
+.overdue-popup h2 { font-size: clamp(1.45rem, 5vw, 2rem); margin: 0; overflow-wrap: anywhere; }
+.overdue-popup > p:last-of-type { color: #695d5b; line-height: 1.65; margin: 12px 0 0; overflow-wrap: anywhere; }
+.overdue-popup-close {
+    background: transparent;
+    border: 0;
+    color: #8e8583;
+    cursor: pointer;
+    font-size: 1.8rem;
+    line-height: 1;
+    padding: 8px;
+    position: absolute;
+    right: 10px;
+    top: 8px;
+}
+.overdue-popup-timer {
+    animation: overdue-popup-timer 5s linear forwards;
+    background: #d8443a;
+    bottom: 0;
+    height: 4px;
+    left: 0;
+    position: absolute;
+    transform-origin: left;
+    width: 100%;
+}
+.firework-layer { inset: 0; pointer-events: none; position: absolute; }
+.firework-layer i {
+    animation: overdue-firework .9s ease-out var(--delay) both;
+    background: var(--color);
+    border-radius: 2px;
+    height: 10px;
+    left: 50%;
+    opacity: 0;
+    position: absolute;
+    top: 50%;
+    width: 5px;
+}
+@keyframes overdue-firework {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(.4) rotate(0); }
+    15% { opacity: 1; }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1) rotate(240deg); }
+}
+@keyframes overdue-popup-timer { to { transform: scaleX(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+    .firework-layer { display: none; }
+    .overdue-celebration,
+    .overdue-popup { transition: none; }
+    .overdue-popup-timer { animation: none; }
+}
+
 @media (max-width: 640px) {
     .broadcast-action { align-items: stretch; flex-direction: column; gap: 10px; }
     .broadcast-button { width: 100%; }
+    .overdue-popup { padding: 30px 22px 26px; }
 }
 
 .landing-flow { border-top: 1px solid var(--border); padding: 76px 0 20px; }

@@ -163,6 +163,9 @@ def send_overdue_assignment_broadcasts(now=None):
                     ),
                     "url": f"/groups/{assignment.group_id}/",
                     "tag": f"assignment-broadcast-{assignment.id}",
+                    "event": "overdue-broadcast",
+                    "broadcastId": broadcast.id,
+                    "assignmentTitle": assignment.title,
                 },
                 ensure_ascii=False,
             )
