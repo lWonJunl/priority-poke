@@ -419,6 +419,7 @@ class CollaborationTests(TestCase):
         self.assertContains(landing_response, "상태 공유와 찌르기")
         self.assertContains(landing_response, "전체 공지와 마감 알림")
         self.assertContains(landing_response, "종이폭죽 팝업")
+        self.assertNotContains(landing_response, 'id="mobile-menu-toggle"')
 
         login_response = self.client.post(
             reverse("login"),
@@ -797,6 +798,9 @@ class CollaborationTests(TestCase):
         self.assertContains(response, "카드형")
         self.assertContains(response, "목록형")
         self.assertContains(response, "data-course-collection")
+        self.assertContains(response, 'id="mobile-menu-toggle"')
+        self.assertContains(response, 'id="site-navigation"')
+        self.assertContains(response, "tracker/nav.js")
 
     def test_done_assignment_is_hidden_from_dashboard(self):
         AssignmentProgress.objects.create(
