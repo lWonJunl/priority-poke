@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import timedelta
 
 from django.conf import settings
@@ -34,6 +35,9 @@ from .models import (
     PushSubscription,
 )
 from .services import calculate_risk, remaining_text
+
+
+logger = logging.getLogger(__name__)
 
 
 def korean_object_particle(value):
@@ -323,6 +327,7 @@ def send_test_push(request):
         ensure_ascii=False,
     )
     sent = 0
+    failed = 0
     for subscription in request.user.push_subscriptions.all():
         try:
             webpush(
@@ -336,9 +341,24 @@ def send_test_push(request):
             if exc.response is not None and exc.response.status_code in {404, 410}:
                 subscription.delete()
             else:
-                return JsonResponse({"error": "푸시 발송에 실패했습니다."}, status=502)
+                failed += 1
+                logger.warning(
+                    "Test push failed for user %s with status %s",
+                    request.user.pk,
+                    exc.response.status_code if exc.response is not None else "unknown",
+                )
 
     if not sent:
+        if failed:
+            return JsonResponse(
+                {
+                    "error": (
+                        "기존 알림 구독으로 발송하지 못했습니다. "
+                        "알림을 껐다가 다시 켜 주세요."
+                    )
+                },
+                status=502,
+            )
         return JsonResponse({"error": "등록된 브라우저가 없습니다."}, status=400)
     return JsonResponse({"ok": True, "sent": sent})
 
@@ -501,6 +521,7 @@ def send_peer_reminder(request, assignment_id, recipient_id):
         ensure_ascii=False,
     )
     delivered_count = 0
+    failed_count = 0
     for subscription in recipient.push_subscriptions.all():
         try:
             webpush(
@@ -513,9 +534,22 @@ def send_peer_reminder(request, assignment_id, recipient_id):
         except WebPushException as exc:
             if exc.response is not None and exc.response.status_code in {404, 410}:
                 subscription.delete()
+            else:
+                failed_count += 1
+                logger.warning(
+                    "Peer reminder push failed for recipient %s with status %s",
+                    recipient.pk,
+                    exc.response.status_code if exc.response is not None else "unknown",
+                )
 
     if delivered_count == 0:
-        messages.error(request, "상대방에게 등록된 브라우저 알림 기기가 없습니다.")
+        if failed_count:
+            messages.error(
+                request,
+                "상대방의 알림 구독이 유효하지 않습니다. 상대방이 알림을 다시 켜야 합니다.",
+            )
+        else:
+            messages.error(request, "상대방에게 등록된 브라우저 알림 기기가 없습니다.")
         return redirect("group_detail", group_id=group.id)
 
     PeerReminder.objects.create(
