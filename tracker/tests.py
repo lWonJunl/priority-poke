@@ -722,15 +722,26 @@ class CollaborationTests(TestCase):
         self.assertContains(page, "👉")
         self.assertContains(page, "찌르기")
 
-        response = self.client.post(
-            reverse("send_peer_reminder", args=[self.assignment.id, self.friend.id])
+        reminder_template = (
+            "{sender} : 아직도 {assignment}{particle} 안했다니 충격적이다. "
+            "빨리 해라ㅋ"
         )
+        with patch(
+            "tracker.views.random.choice", return_value=reminder_template
+        ) as mocked_choice:
+            response = self.client.post(
+                reverse(
+                    "send_peer_reminder",
+                    args=[self.assignment.id, self.friend.id],
+                )
+            )
         self.assertRedirects(response, reverse("group_detail", args=[self.group.id]))
         self.assertEqual(mocked_webpush.call_count, 1)
+        mocked_choice.assert_called_once()
         payload = json.loads(mocked_webpush.call_args.kwargs["data"])
         self.assertEqual(
             payload["body"],
-            "누군가가 당신에게 ‘연결 리스트 구현’을 하라고 찔렀습니다.",
+            "owner : 아직도 연결 리스트 구현을 안했다니 충격적이다. 빨리 해라ㅋ",
         )
         self.assertTrue(
             PeerReminder.objects.filter(
@@ -850,6 +861,23 @@ class CollaborationTests(TestCase):
             second_response, reverse("group_detail", args=[self.group.id])
         )
         self.assertEqual(mocked_webpush.call_count, 2)
+        payloads_by_endpoint = {
+            call.kwargs["subscription_info"]["endpoint"]: json.loads(
+                call.kwargs["data"]
+            )
+            for call in mocked_webpush.call_args_list
+        }
+        self.assertEqual(
+            payloads_by_endpoint["https://push.example.test/broadcast-owner"]["body"],
+            (
+                "연결 리스트 구현을 아직 안했다는 사실이 다른 사람들에게 "
+                "알려졌습니다. 빨리 하세요."
+            ),
+        )
+        self.assertEqual(
+            payloads_by_endpoint["https://push.example.test/broadcast-friend"]["body"],
+            "owner이 아직도 연결 리스트 구현을 아직 안했다는 소식입니다!!!",
+        )
         broadcast = AssignmentBroadcast.objects.get(assignment=self.assignment)
         self.assertEqual(broadcast.sender, self.owner)
         self.assertEqual(broadcast.incomplete_usernames, [self.owner.username])
@@ -858,8 +886,11 @@ class CollaborationTests(TestCase):
 
         page = self.client.get(reverse("group_detail", args=[self.group.id]))
         self.assertContains(page, "전체 알림 공지")
-        self.assertContains(page, self.owner.username)
-        self.assertNotContains(page, "현재 미완료:</strong> friend")
+        self.assertContains(
+            page,
+            "owner이 아직도 연결 리스트 구현을 하지 않았답니다!!",
+        )
+        self.assertNotContains(page, "현재 미완료:")
         self.assertNotContains(page, 'class="broadcast-button"')
 
         AssignmentProgress.objects.create(

@@ -64,8 +64,7 @@
                         <strong><span aria-hidden="true">📢</span> 전체 알림</strong>
                         <time datetime="{{ row.broadcast.created_at|date:'c' }}">{{ row.broadcast.created_at|date:"n월 j일 H:i" }}</time>
                     </div>
-                    <p><strong>{{ row.broadcast.sender.username }}</strong>님이 미완료 구성원을 확인해 달라고 알렸습니다.</p>
-                    <p class="broadcast-incomplete"><strong>현재 미완료:</strong> {{ row.current_incomplete_usernames|join:", " }}</p>
+                    <p class="broadcast-incomplete"><strong>{{ row.broadcast_message }}</strong></p>
                     <small>구성원 {{ row.broadcast.delivered_user_count }}명에게 푸시 발송</small>
                 </aside>
             {% endif %}
