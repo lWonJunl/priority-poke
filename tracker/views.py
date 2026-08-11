@@ -502,6 +502,9 @@ def group_detail(request, group_id):
                 (reminder.assignment_id, reminder.recipient_id), reminder
             )
         for row in rows:
+            row["poke_window_open"] = (
+                row["assignment"].due_at - now <= timedelta(days=3)
+            )
             row["member_progress"] = []
             for member in memberships:
                 reminder = recent_reminders.get(
@@ -683,6 +686,7 @@ def group_live_state(request, group_id):
                 "remaining": remaining_text(assignment.due_at),
                 "members": members if group.show_member_progress else [],
                 "incomplete_count": len(incomplete_usernames),
+                "poke_allowed": assignment.due_at - timezone.now() <= timedelta(days=3),
                 "notices": notices if incomplete_usernames else [],
             }
         )
@@ -703,6 +707,10 @@ def send_peer_reminder(request, assignment_id, recipient_id):
     group = assignment.group
     if not group.show_member_progress:
         raise PermissionDenied("구성원 진행 상태 공개를 켠 그룹에서만 사용할 수 있습니다.")
+
+    if assignment.due_at - timezone.now() > timedelta(days=3):
+        messages.info(request, "안전 범위의 과제는 아직 찌를 수 없습니다.")
+        return redirect("group_detail", group_id=group.id)
 
     recipient_membership = get_object_or_404(
         GroupMembership.objects.select_related("user"),
