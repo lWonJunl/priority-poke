@@ -11,14 +11,13 @@ from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.core.mail import send_mail
-from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.validators import URLValidator
+from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, JsonResponse
 from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from pywebpush import WebPushException, webpush
+from pywebpush import WebPushException
 
 from .forms import (
     AssignmentForm,
@@ -52,6 +51,7 @@ from .messages import (
     peer_reminder_message,
 )
 from .services import calculate_risk, remaining_text
+from .push import is_safe_push_endpoint, safe_webpush
 
 
 logger = logging.getLogger(__name__)
@@ -340,28 +340,42 @@ def delete_account(request):
     if request.method == "POST" and form.is_valid():
         if not request.user.check_password(form.cleaned_data["password"]):
             form.add_error("password", "비밀번호가 올바르지 않습니다.")
-        elif sole_owner_groups.exists():
-            form.add_error(
-                None,
-                "단독 관리자인 그룹이 있습니다. 다른 관리자를 지정하거나 그룹을 삭제한 뒤 다시 시도해 주세요.",
-            )
         else:
             user = request.user
+            account_deleted = False
             with transaction.atomic():
-                user.class_memberships.all().delete()
-                user.assignment_progress.all().delete()
-                user.push_subscriptions.all().delete()
-                EmailVerification.objects.filter(user=user).delete()
-                user.username = f"deleted-user-{user.id}"
-                user.email = ""
-                user.first_name = ""
-                user.last_name = ""
-                user.is_active = False
-                user.set_unusable_password()
-                user.save()
-            logout(request)
-            messages.success(request, "회원 탈퇴가 완료되었습니다.")
-            return redirect("landing")
+                user = User.objects.select_for_update().get(pk=user.pk)
+                list(
+                    ClassGroup.objects.select_for_update()
+                    .filter(
+                        memberships__user=user,
+                        memberships__role=GroupMembership.Role.OWNER,
+                    )
+                    .order_by("pk")
+                    .values_list("pk", flat=True)
+                )
+                if sole_owner_groups.exists():
+                    form.add_error(
+                        None,
+                        "단독 관리자인 그룹이 있습니다. 다른 관리자를 지정하거나 그룹을 삭제한 뒤 다시 시도해 주세요.",
+                    )
+                else:
+                    user.class_memberships.all().delete()
+                    user.assignment_progress.all().delete()
+                    user.push_subscriptions.all().delete()
+                    EmailVerification.objects.filter(user=user).delete()
+                    user.username = f"deleted-user-{user.id}"
+                    user.email = ""
+                    user.first_name = ""
+                    user.last_name = ""
+                    user.is_active = False
+                    user.set_unusable_password()
+                    user.save()
+                    account_deleted = True
+            if account_deleted:
+                logout(request)
+                messages.success(request, "회원 탈퇴가 완료되었습니다.")
+                return redirect("landing")
 
     return render(
         request,
@@ -392,11 +406,7 @@ def valid_push_subscription_values(endpoint, p256dh, auth):
         return False
     if not WEBPUSH_KEY_PATTERN.fullmatch(p256dh) or not WEBPUSH_KEY_PATTERN.fullmatch(auth):
         return False
-    try:
-        URLValidator(schemes=["https"])(endpoint)
-    except ValidationError:
-        return False
-    return True
+    return is_safe_push_endpoint(endpoint)
 
 
 @login_required
@@ -479,7 +489,7 @@ def send_test_push(request):
     failed = 0
     for subscription in request.user.push_subscriptions.all():
         try:
-            webpush(
+            safe_webpush(
                 subscription_info=subscription.as_webpush_info(),
                 data=payload,
                 vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
@@ -884,7 +894,7 @@ def send_peer_reminder(request, assignment_id, recipient_id):
     )
     for subscription in subscriptions:
         try:
-            webpush(
+            safe_webpush(
                 subscription_info=subscription.as_webpush_info(),
                 data=payload,
                 vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
@@ -1018,7 +1028,7 @@ def send_assignment_broadcast(request, assignment_id):
         )
         for subscription in subscriptions:
             try:
-                webpush(
+                safe_webpush(
                     subscription_info=subscription.as_webpush_info(),
                     data=payload,
                     vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
@@ -1064,23 +1074,28 @@ def group_manage(request, group_id):
 @login_required
 @require_POST
 def leave_group(request, group_id):
-    membership = get_object_or_404(
-        GroupMembership.objects.select_related("group"),
-        group_id=group_id,
-        user=request.user,
-    )
-    if membership.role == GroupMembership.Role.OWNER:
-        owner_count = membership.group.memberships.filter(
-            role=GroupMembership.Role.OWNER
-        ).count()
-        if owner_count <= 1:
-            messages.error(
-                request,
-                "단독 관리자는 그룹을 나갈 수 없습니다. 다른 관리자를 지정하거나 그룹을 삭제해 주세요.",
-            )
-            return redirect("group_detail", group_id=group_id)
-    group_name = membership.group.name
-    membership.delete()
+    with transaction.atomic():
+        group = get_object_or_404(
+            ClassGroup.objects.select_for_update(),
+            id=group_id,
+        )
+        membership = get_object_or_404(
+            GroupMembership.objects.select_for_update(),
+            group=group,
+            user=request.user,
+        )
+        if membership.role == GroupMembership.Role.OWNER:
+            owner_count = group.memberships.filter(
+                role=GroupMembership.Role.OWNER
+            ).count()
+            if owner_count <= 1:
+                messages.error(
+                    request,
+                    "단독 관리자는 그룹을 나갈 수 없습니다. 다른 관리자를 지정하거나 그룹을 삭제해 주세요.",
+                )
+                return redirect("group_detail", group_id=group_id)
+        group_name = group.name
+        membership.delete()
     messages.success(request, f"{group_name} 그룹에서 나왔습니다.")
     return redirect("courses")
 
@@ -1239,46 +1254,61 @@ def manage_member(request, membership_id):
     membership = get_object_or_404(
         GroupMembership.objects.select_related("group", "user"), id=membership_id
     )
-    require_group_owner(membership.group, request.user)
-    action = request.POST.get("action")
-    owner_count = membership.group.memberships.filter(
-        role=GroupMembership.Role.OWNER
-    ).count()
-    self_demoted = False
+    group_id = membership.group_id
+    with transaction.atomic():
+        group = get_object_or_404(
+            ClassGroup.objects.select_for_update(),
+            pk=group_id,
+        )
+        membership = get_object_or_404(
+            GroupMembership.objects.select_for_update().select_related("user"),
+            id=membership_id,
+            group=group,
+        )
+        require_group_owner(group, request.user)
+        action = request.POST.get("action")
+        owner_count = group.memberships.filter(
+            role=GroupMembership.Role.OWNER
+        ).count()
+        self_demoted = False
 
-    if action in {"remove", "make_member"} and (
-        membership.role == GroupMembership.Role.OWNER and owner_count <= 1
-    ):
-        messages.error(request, "그룹에는 최소 한 명의 관리자가 필요합니다.")
-    elif action == "remove":
-        membership.delete()
-        messages.success(request, "구성원을 그룹에서 내보냈습니다.")
-    elif action == "make_owner":
-        membership.role = GroupMembership.Role.OWNER
-        membership.save(update_fields=["role"])
-        messages.success(request, "구성원을 관리자로 지정했습니다.")
-    elif action == "make_member":
-        membership.role = GroupMembership.Role.MEMBER
-        membership.save(update_fields=["role"])
-        self_demoted = membership.user_id == request.user.id
-        messages.success(request, "관리자 권한을 해제했습니다.")
-    else:
-        messages.error(request, "올바르지 않은 관리 요청입니다.")
+        if action in {"remove", "make_member"} and (
+            membership.role == GroupMembership.Role.OWNER and owner_count <= 1
+        ):
+            messages.error(request, "그룹에는 최소 한 명의 관리자가 필요합니다.")
+        elif action == "remove":
+            membership.delete()
+            messages.success(request, "구성원을 그룹에서 내보냈습니다.")
+        elif action == "make_owner":
+            membership.role = GroupMembership.Role.OWNER
+            membership.save(update_fields=["role"])
+            messages.success(request, "구성원을 관리자로 지정했습니다.")
+        elif action == "make_member":
+            membership.role = GroupMembership.Role.MEMBER
+            membership.save(update_fields=["role"])
+            self_demoted = membership.user_id == request.user.id
+            messages.success(request, "관리자 권한을 해제했습니다.")
+        else:
+            messages.error(request, "올바르지 않은 관리 요청입니다.")
     if self_demoted:
-        return redirect("group_detail", group_id=membership.group_id)
-    return redirect("group_manage", group_id=membership.group_id)
+        return redirect("group_detail", group_id=group_id)
+    return redirect("group_manage", group_id=group_id)
 
 
 @login_required
 @require_POST
 def delete_group(request, group_id):
-    group = get_object_or_404(ClassGroup, id=group_id)
-    require_group_owner(group, request.user)
-    if request.POST.get("confirmation") != group.name:
-        messages.error(request, "그룹 이름이 일치하지 않아 그룹을 삭제하지 않았습니다.")
-        return redirect("group_manage", group_id=group.id)
-    group_name = group.name
-    group.delete()
+    with transaction.atomic():
+        group = get_object_or_404(
+            ClassGroup.objects.select_for_update(),
+            id=group_id,
+        )
+        require_group_owner(group, request.user)
+        if request.POST.get("confirmation") != group.name:
+            messages.error(request, "그룹 이름이 일치하지 않아 그룹을 삭제하지 않았습니다.")
+            return redirect("group_manage", group_id=group.id)
+        group_name = group.name
+        group.delete()
     messages.success(request, f"{group_name} 그룹을 삭제했습니다.")
     return redirect("courses")
 

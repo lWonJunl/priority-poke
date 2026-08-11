@@ -248,6 +248,27 @@ SENSITIVE_POST_RATE_LIMIT_WINDOW_SECONDS = int(
 MAX_PUSH_SUBSCRIPTIONS_PER_USER = max(
     1, int(os.environ.get("MAX_PUSH_SUBSCRIPTIONS_PER_USER", "10"))
 )
+WEBPUSH_TIMEOUT_SECONDS = max(
+    1, min(10, int(os.environ.get("WEBPUSH_TIMEOUT_SECONDS", "7")))
+)
+WEBPUSH_ALLOWED_HOSTS = tuple(
+    host.strip().lower()
+    for host in os.environ.get(
+        "WEBPUSH_ALLOWED_HOSTS",
+        (
+            "fcm.googleapis.com,android.googleapis.com,"
+            "updates.push.services.mozilla.com,web.push.apple.com,"
+            ".notify.windows.com"
+        ),
+    ).split(",")
+    if host.strip()
+)
+LIVE_STATE_RATE_LIMIT_REQUESTS = int(
+    os.environ.get("LIVE_STATE_RATE_LIMIT_REQUESTS", "30")
+)
+LIVE_STATE_RATE_LIMIT_WINDOW_SECONDS = int(
+    os.environ.get("LIVE_STATE_RATE_LIMIT_WINDOW_SECONDS", "60")
+)
 EMAIL_VERIFICATION_MAX_AGE_SECONDS = int(
     os.environ.get("EMAIL_VERIFICATION_MAX_AGE_SECONDS", "86400")
 )

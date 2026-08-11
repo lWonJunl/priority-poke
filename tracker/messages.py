@@ -1,4 +1,4 @@
-import random
+import secrets
 
 
 PEER_REMINDER_MESSAGE_TEMPLATES = (
@@ -26,7 +26,7 @@ def korean_object_particle(value):
 
 
 def peer_reminder_message(sender_username, assignment_title):
-    template = random.choice(PEER_REMINDER_MESSAGE_TEMPLATES)
+    template = secrets.choice(PEER_REMINDER_MESSAGE_TEMPLATES)
     return template.format(
         sender=sender_username,
         assignment=assignment_title,

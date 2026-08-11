@@ -106,7 +106,10 @@
 - 일반 조회 요청이 10초 동안 20회를 초과하면 30초 동안 제한
 - 로그인·회원가입·비밀번호 재설정·그룹 참여 요청이 60초 동안 10회를 초과하면 제한
 - 관리자 로그인과 테스트 푸시도 민감 요청 제한에 포함
-- 운영 환경의 요청 제한 카운터를 Neon DB 캐시에 저장해 여러 Gunicorn worker가 공유
+- 운영 환경의 요청 제한 카운터를 Neon DB에서 원자적으로 증가시켜 여러 Gunicorn worker가 공유
+- 실시간 현황은 정상 10초 폴링을 고려한 별도 제한을 적용하고 비밀번호 변경·회원 탈퇴도 민감 요청으로 보호
+- 푸시 endpoint는 공식 제공자 도메인이 공개 IP로 해석될 때만 허용하며, 리다이렉트를 차단하고 7초 timeout을 적용
+- 그룹 관리자 변경·탈퇴는 그룹 행을 잠가 동시에 처리되어도 최소 관리자 한 명을 유지
 - 운영 환경에서 HTTPS 리다이렉트, 보안 쿠키, HSTS, 프록시 HTTPS 헤더 적용
 - HSTS 하위 도메인·preload 옵션은 Render 기본 도메인에서 비활성화하며, 직접 관리하는 사용자 지정 도메인에서만 환경변수로 활성화
 - CSP로 외부 스크립트·프레임·객체 로딩을 차단하고 카메라·위치·마이크 권한 비활성화
@@ -257,6 +260,9 @@ python manage.py cleanup_expired_verifications
 | `EMAIL_HOST_PASSWORD` | 필수 직접 입력 | SMTP 앱 비밀번호 |
 | `WEBPUSH_VAPID_PUBLIC_KEY` | 선택 | 브라우저 푸시를 사용할 때만 입력하는 VAPID 공개키 |
 | `WEBPUSH_VAPID_PRIVATE_KEY` | 선택 | 브라우저 푸시를 사용할 때만 입력하는 VAPID 개인키 문자열 |
+| `WEBPUSH_TIMEOUT_SECONDS` | 선택 | 푸시 제공자 요청 제한 시간, 기본 7초·최대 10초 |
+| `WEBPUSH_ALLOWED_HOSTS` | 선택 | 기본 푸시 제공자 목록을 변경할 때만 사용하는 쉼표 구분 호스트 목록 |
+| `LIVE_STATE_RATE_LIMIT_REQUESTS` | 선택 | 실시간 현황 조회 허용 횟수, 기본 1분 30회 |
 
 `DEFAULT_FROM_EMAIL`과 `WEBPUSH_VAPID_SUBJECT`는 `EMAIL_HOST_USER`에서 자동으로 만들어집니다. VAPID 키 없이도 배포할 수 있으며 이 경우 브라우저 푸시 기능만 비활성화됩니다. 나중에 푸시를 사용하려면 의존성을 설치한 로컬 터미널에서 다음 명령을 한 번 실행하고 출력된 두 값을 Render에 추가합니다.
 

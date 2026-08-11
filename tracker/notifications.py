@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from pywebpush import WebPushException, webpush
+from pywebpush import WebPushException
 
 from .activity import create_site_notification
 from .models import (
@@ -19,6 +19,7 @@ from .models import (
 from .messages import (
     assignment_overdue_push_message,
 )
+from .push import safe_webpush
 
 
 PRE_DUE_HOURS = (72, 24, 12, 6, 3, 2, 1, 0.5)
@@ -188,7 +189,7 @@ def send_overdue_assignment_broadcasts(now=None):
             )
             for subscription in subscriptions:
                 try:
-                    webpush(
+                    safe_webpush(
                         subscription_info=subscription.as_webpush_info(),
                         data=payload,
                         vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
@@ -285,7 +286,7 @@ def send_assignment_notifications(now=None):
                 )
                 for subscription in subscriptions:
                     try:
-                        webpush(
+                        safe_webpush(
                             subscription_info=subscription.as_webpush_info(),
                             data=payload,
                             vapid_private_key=settings.WEBPUSH_VAPID_PRIVATE_KEY,
