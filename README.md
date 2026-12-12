@@ -2,7 +2,7 @@
 
 그룹에서 과제 정보를 함께 관리하고, 마감까지 남은 시간과 개인 진행 상태를 분석해 먼저 처리할 과제를 콕 집어 주는 Django 웹 서비스입니다. 진행 상태 공개를 선택한 그룹에서는 미완료 구성원을 확인하고 `👉 찌르기` 푸시 알림도 보낼 수 있습니다.
 
-> 현재 상태: 주요 기능 구현 및 테스트 완료 · Neon PostgreSQL 연결 지원 · Render 배포 직전 구성
+> 이 저장소는 우선콕의 소스 코드와 개발 기록을 담고 있습니다. 로컬 실행 방법과 Render·Neon 배포 구성을 아래에 정리했습니다.
 
 ## 프로젝트 목적과 의도
 
@@ -232,7 +232,7 @@ python manage.py send_assignment_notifications
 python manage.py cleanup_expired_verifications
 ```
 
-## Render + Neon 배포 준비
+## Render + Neon 배포 참고
 
 이 `priority-poke` 폴더 자체를 GitHub 저장소 루트에 올리는 구성을 기준으로 합니다. 따라서 `render.yaml`에는 `rootDir`이 없습니다.
 
