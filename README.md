@@ -285,3 +285,7 @@ python manage.py generate_vapid_keys
 - `.env.example`과 `render.yaml`에는 변수 이름과 안전한 예시만 둡니다.
 - VAPID 공개키는 공개 가능한 값이지만 현재 구성은 환경변수로 통일했습니다.
 - 배포 전 `python manage.py check --deploy`와 전체 테스트를 다시 실행합니다.
+
+## 라이선스
+
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)로 배포합니다.
