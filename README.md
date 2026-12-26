@@ -288,4 +288,4 @@ python manage.py generate_vapid_keys
 
 ## 라이선스
 
-[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)로 배포합니다.
+[MIT + No Capture License (MITNC-1.1)](LICENSE)로 배포합니다.
